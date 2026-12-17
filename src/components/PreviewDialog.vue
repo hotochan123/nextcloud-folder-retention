@@ -38,7 +38,7 @@
 			</NcNoteCard>
 			<template v-else-if="result">
 				<p>
-					<strong>{{ result.total }}</strong> {{ summary }}
+					<strong class="so-num">{{ result.total }}</strong> {{ summary }}
 					<span v-if="result.truncated">{{ t('folder_retention', 'Showing the first {count}.', { count: result.items.length }) }}</span>
 				</p>
 				<NcNoteCard v-if="otherRules" type="info">
@@ -48,7 +48,7 @@
 					{{ t('folder_retention', 'The preview was aborted for time reasons and is incomplete.') }}
 				</NcNoteCard>
 				<div v-if="result.items.length" class="fr-table-wrap">
-					<table class="fr-table">
+					<table class="fr-table so-table">
 						<caption class="hidden-visually">
 							{{ t('folder_retention', 'Files that would be deleted') }}
 						</caption>
@@ -73,7 +73,7 @@
 								<th scope="col">
 									{{ t('folder_retention', 'Deletion from') }}
 								</th>
-								<th scope="col" class="fr-num">
+								<th scope="col" class="so-col-num">
 									{{ t('folder_retention', 'Size') }}
 								</th>
 							</tr>
@@ -81,20 +81,22 @@
 						<tbody>
 							<tr v-for="item in result.items" :key="item.fileId">
 								<td class="fr-path">
-									{{ item.path }}
+									{{ item.displayPath ?? item.path }}
 								</td>
 								<td>
 									{{ item.ruleLabel }}
 									<span class="fr-muted fr-source">{{ t('folder_retention', 'from {source}', { source: item.ruleSource }) }}</span>
 								</td>
 								<td>
-									{{ formatDate(item.referenceDate) }}
+									<span class="so-num">{{ formatDate(item.referenceDate) }}</span>
 									<span class="fr-muted fr-source">({{ sourceLabel(item.referenceSource) }})</span>
 								</td>
-								<td :class="{ 'fr-overdue': item.overdue }">
-									{{ item.overdue ? t('folder_retention', 'due') : formatDate(item.expiresAt) }}
+								<td>
+									<!-- due: shape + word, not colour alone -->
+									<span v-if="item.overdue" class="so-chip so-chip--warn">{{ t('folder_retention', 'due') }}</span>
+									<span v-else class="so-num">{{ formatDate(item.expiresAt) }}</span>
 								</td>
-								<td class="fr-num">
+								<td class="so-col-num">
 									{{ formatSize(item.size) }}
 								</td>
 							</tr>
@@ -182,41 +184,43 @@ watch(days, async (d) => {
 .fr-preview {
 	display: flex;
 	flex-direction: column;
-	gap: 12px;
-	padding-bottom: 12px;
+	gap: var(--space-3);
+	padding-bottom: var(--space-3);
+	color: var(--fg);
 
 	&__bar {
 		display: flex;
 		align-items: center;
-		gap: 8px;
+		gap: var(--space-2);
 	}
 }
 
 .fr-table-wrap {
 	overflow-x: auto;
+	border: 1px solid var(--border);
+	border-radius: var(--radius-md);
 }
 
+// Soothing table (.so-table); fixed: a long path wraps instead of pushing the due date and size out of view
 .fr-table {
-	width: 100%;
 	min-width: 640px;
-	// fixed: a long path wraps instead of pushing the due date and size out of view
 	table-layout: fixed;
-	border-collapse: collapse;
 
 	th,
 	td {
-		padding: 6px 8px;
-		border-bottom: 1px solid var(--color-border);
-		text-align: start;
+		padding: var(--space-2);
 		vertical-align: top;
 		// Nextcloud's table styles keep cells on one line; with the fixed layout that would overlap
 		white-space: normal;
 		overflow-wrap: anywhere;
 	}
 
-	th {
-		font-weight: bold;
-		color: var(--color-text-maxcontrast);
+	td {
+		height: auto;
+	}
+
+	td.so-col-num {
+		white-space: nowrap;
 	}
 }
 
@@ -244,22 +248,17 @@ watch(days, async (d) => {
 	width: 12%;
 }
 
-.fr-num {
-	text-align: end !important;
-	white-space: nowrap;
-}
-
-.fr-overdue {
-	color: var(--color-error-text, #c00);
-	font-weight: bold;
-}
-
 .fr-muted {
-	color: var(--color-text-maxcontrast);
+	color: var(--muted);
 }
 
 .fr-source {
 	display: block;
-	font-size: 0.9em;
+	font-size: var(--text-xs);
+}
+
+/* figures in mono, the column head stays in the rubric font */
+th.so-col-num {
+	font-family: var(--font-body);
 }
 </style>

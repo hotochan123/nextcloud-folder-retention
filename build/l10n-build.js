@@ -17,7 +17,7 @@
  * "translation"} or a Nextcloud l10n file {"translations": {…}, "pluralForm":
  * "…"}. Entries already in l10n/<lang>.json stay; a fragment entry replaces an
  * entry with the same key. Two fragments that translate one key differently
- * are an error. Fragments are never shipped (scripts/package.sh leaves them
+ * are an error. Fragments are never shipped (the release archive leaves them
  * out).
  *
  *   npm run l10n

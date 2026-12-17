@@ -6,7 +6,9 @@ namespace OCA\FolderRetention\Controller;
 
 use OCA\FolderRetention\AppInfo\Application;
 use OCA\FolderRetention\BackgroundJob\TagSyncJob;
+use OCA\FolderRetention\Db\LogEntry;
 use OCA\FolderRetention\Db\LogMapper;
+use OCA\FolderRetention\Service\AccountNames;
 use OCA\FolderRetention\Service\ContentLanguage;
 use OCA\FolderRetention\Service\LogSummary;
 use OCA\FolderRetention\Service\RetentionRunner;
@@ -58,6 +60,7 @@ class ApiController extends Controller {
 		private IUserManager $userManager,
 		private IL10N $l,
 		private ContentLanguage $language,
+		private AccountNames $accounts,
 	) {
 		parent::__construct(Application::APP_ID, $request);
 	}
@@ -65,9 +68,14 @@ class ApiController extends Controller {
 	#[FrontpageRoute(verb: 'GET', url: '/api/rules')]
 	public function listRules(): JSONResponse {
 		// with display path; path = null means: folder no longer exists (rule orphaned, has no effect)
-		return new JSONResponse(array_map(fn ($rule) => $rule->toArray($this->l) + [
-			'path' => $rule->getFolderId() === null ? null : $this->tree->displayPath((int)$rule->getFolderId()),
-		], $this->rules->list()));
+		return new JSONResponse(array_map(function ($rule) {
+			$path = $rule->getFolderId() === null ? null : $this->tree->displayPath((int)$rule->getFolderId());
+			return $rule->toArray($this->l) + [
+				'path' => $path,
+				// the same path with the account's display name (UI only)
+				'displayPath' => $path === null ? null : $this->accounts->personalPath($path)['path'],
+			];
+		}, $this->rules->list()));
 	}
 
 	/**
@@ -180,7 +188,7 @@ class ApiController extends Controller {
 		$offset = max(0, $offset);
 		$filter = $this->logFilter($mode, $status, $search, $from, $to, $folder, $root, $superseded);
 		return new JSONResponse([
-			'entries' => $this->logMapper->findPage($limit, $offset, $filter),
+			'entries' => array_map(fn (LogEntry $e) => $this->logEntry($e), $this->logMapper->findPage($limit, $offset, $filter)),
 			'total' => $this->logMapper->count($filter),
 			'limit' => $limit,
 			'offset' => $offset,
@@ -212,7 +220,10 @@ class ApiController extends Controller {
 		if ($from === null || $to === null || $from <= 0 || $to < $from || $to - $from > self::LOG_FOLDERS_SPAN) {
 			return new JSONResponse(['message' => $this->l->t('Invalid time range')], Http::STATUS_BAD_REQUEST);
 		}
-		return new JSONResponse(['folders' => $this->logSummary->folders($this->logFilter($mode, $status, $search, $from, $to))]);
+		return new JSONResponse(['folders' => array_map(function (array $f) {
+			$shown = $this->accounts->personalPath((string)$f['folder']);
+			return $f + ['displayFolder' => $shown['path'], 'accountId' => $shown['accountId']];
+		}, $this->logSummary->folders($this->logFilter($mode, $status, $search, $from, $to)))]);
 	}
 
 	/**
@@ -243,6 +254,8 @@ class ApiController extends Controller {
 			'deleted' => $l->t('deleted'),
 			'would_delete' => $l->t('would delete'),
 			'superseded' => $l->t('would delete (superseded)'),
+			'notified' => $l->t('notified'),
+			'would_notify' => $l->t('would notify'),
 			'skipped_locked' => $l->t('skipped (locked)'),
 			'skipped_changed' => $l->t('skipped (changed)'),
 			'error' => $l->t('error'),
@@ -260,9 +273,10 @@ class ApiController extends Controller {
 		};
 		try {
 			fwrite($buffer, "\xEF\xBB\xBF");
-			fputcsv($buffer, [$l->t('Time'), $l->t('Mode'), $l->t('Status'), $l->t('File'), $l->t('Rule'), $l->t('Rule ID'), $l->t('Reference date'), $l->t('Reference date from'), $l->t('Message'), $l->t('File ID'), $l->t('Superseded')], ';', '"', '');
+			fputcsv($buffer, [$l->t('Time'), $l->t('Mode'), $l->t('Status'), $l->t('File'), $l->t('Rule'), $l->t('Rule ID'), $l->t('Reference date'), $l->t('Reference date from'), $l->t('Message'), $l->t('Account name'), $l->t('Account ID'), $l->t('File ID'), $l->t('Superseded')], ';', '"', '');
 			$rows = 0;
 			foreach ($this->logMapper->iterate($filter) as $e) {
+				$account = $this->accountOf($e);
 				fputcsv($buffer, array_map($cell, [
 					$fmt($e->getDeletedAt()),
 					$e->getMode() === 'real' ? $l->t('real') : $l->t('Simulation'),
@@ -273,6 +287,8 @@ class ApiController extends Controller {
 					$fmt($e->getReferenceDate()),
 					$e->getReferenceSource(),
 					$e->getMessage(),
+					$account['name'] ?? $account['id'] ?? '',
+					$account['id'] ?? '',
 					$e->getFileId(),
 					$fmt($e->getSupersededAt()),
 				]), ';', '"', '');
@@ -284,6 +300,23 @@ class ApiController extends Controller {
 		} finally {
 			fclose($buffer);
 		}
+	}
+
+	/**
+	 * The account a log entry names: the one in its message ("via account …"), else the owner
+	 * of the personal area in its path. {id, name}; name null = account deleted.
+	 */
+	private function accountOf(LogEntry $e): ?array {
+		return $this->accounts->describe($this->accounts->messageAccount($e->getMessage())
+			?? $this->accounts->personalPath((string)$e->getPath())['accountId']);
+	}
+
+	/** Log entry for the UI: stored fields plus the path with the account's name and the account */
+	private function logEntry(LogEntry $e): array {
+		return $e->jsonSerialize() + [
+			'displayPath' => $this->accounts->personalPath((string)$e->getPath())['path'],
+			'account' => $this->accountOf($e),
+		];
 	}
 
 	/** Content-Disposition for a download: ASCII fallback plus the UTF-8 name (RFC 6266) */
@@ -433,7 +466,7 @@ class ApiController extends Controller {
 	private function settingsPayload(): array {
 		$blocked = [];
 		foreach ($this->settings->blockedRoots() as $key => $b) {
-			$blocked[] = ['key' => $key] + $b;
+			$blocked[] = ['key' => $key] + $b + ['displayLabel' => $this->accounts->personalPath((string)($b['label'] ?? ''))['path']];
 		}
 		return [
 			'simulation' => $this->settings->isSimulation(),

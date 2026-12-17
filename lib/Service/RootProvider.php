@@ -78,15 +78,51 @@ class RootProvider {
 						'path' => 'files',
 						'label' => $isWorkspace ? ($user->getDisplayName() ?: $user->getUID()) : $this->language->l10n()->t('Personal · %s', [$user->getUID()]),
 						'users' => [$user->getUID()],
+						'name' => $user->getDisplayName() !== '' ? $user->getDisplayName() : $user->getUID(),
 					];
 				}
 			}
 			return null;
 		});
 
-		$roots = array_map(fn (array $r) => new RetentionRoot($r['kind'], $r['storage'], $r['root'], $r['path'], $r['label'], $r['users']), array_values($found));
+		$shown = $this->shownLabels($found);
+		$roots = array_map(fn (string $key) => new RetentionRoot($found[$key]['kind'], $found[$key]['storage'], $found[$key]['root'], $found[$key]['path'], $found[$key]['label'], $found[$key]['users'], $shown[$key] ?? null), array_keys($found));
 		usort($roots, fn (RetentionRoot $a, RetentionRoot $b) => strcmp($a->key(), $b->key()));
 		return $this->cache = $roots;
+	}
+
+	/**
+	 * Shown labels of personal areas: "Personal · <display name>". Accounts sharing a display name
+	 * (case-insensitive) get their shortened account ID appended, so the tree tells them apart.
+	 *
+	 * @param array<string, array{kind: string, label: string, users: list<string>, name?: string}> $found
+	 * @return array<string, string>
+	 */
+	public function shownLabels(array $found): array {
+		$count = [];
+		foreach ($found as $r) {
+			if ($r['kind'] === RetentionRoot::KIND_HOME) {
+				$k = mb_strtolower($r['name'] ?? $r['users'][0]);
+				$count[$k] = ($count[$k] ?? 0) + 1;
+			}
+		}
+		$out = [];
+		foreach ($found as $key => $r) {
+			if ($r['kind'] !== RetentionRoot::KIND_HOME) {
+				continue;
+			}
+			$name = $r['name'] ?? $r['users'][0];
+			if ($count[mb_strtolower($name)] > 1) {
+				$name .= ' (' . self::shortId($r['users'][0]) . ')';
+			}
+			$out[$key] = $this->language->l10n()->t('Personal · %s', [$name]);
+		}
+		return $out;
+	}
+
+	/** Account ID short enough to read: whole up to 10 characters, else the first 8 and "…" */
+	public static function shortId(string $uid): string {
+		return mb_strlen($uid) <= 10 ? $uid : mb_substr($uid, 0, 8) . '…';
 	}
 
 	/**

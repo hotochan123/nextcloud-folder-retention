@@ -45,6 +45,40 @@ class TagServiceTest extends TestCase {
 		$this->assertSame(0, $tags->pruneUnused(['Retention: 1 day']));
 	}
 
+	/** Files app (job 670): without own tags there are no names and no query */
+	public function testManagedTagNamesWithoutRegistry(): void {
+		foreach (['{}', '', 'broken'] as $stored) {
+			$db = $this->createMock(IDBConnection::class);
+			$db->expects($this->never())->method('getQueryBuilder');
+			$appConfig = $this->createMock(IAppConfig::class);
+			$appConfig->method('getValueString')->willReturn($stored);
+			$tags = new TagService($db, $appConfig, new NullLogger(), $this->createMock(ContentLanguage::class), $this->createMock(ISystemTagManager::class));
+			$this->assertSame([], $tags->managedTagNames());
+		}
+	}
+
+	/** Files app (job 670): the names as they stand in oc_systemtag, sorted, read only */
+	public function testManagedTagNamesReadsTheTagTable(): void {
+		$result = $this->createMock(\OCP\DB\IResult::class);
+		$result->method('fetchAll')->willReturn(['Retention: unlimited', 'Retention: 30 days (folder rule)']);
+		$expr = $this->createMock(\OCP\DB\QueryBuilder\IExpressionBuilder::class);
+		$qb = $this->createMock(\OCP\DB\QueryBuilder\IQueryBuilder::class);
+		$qb->method('select')->willReturnSelf();
+		$qb->method('from')->willReturnSelf();
+		$qb->method('where')->willReturnSelf();
+		$qb->method('expr')->willReturn($expr);
+		$qb->expects($this->once())->method('createNamedParameter')
+			->with([4, 9], \OCP\DB\QueryBuilder\IQueryBuilder::PARAM_INT_ARRAY)->willReturn(':ids');
+		$qb->method('executeQuery')->willReturn($result);
+		$db = $this->createMock(IDBConnection::class);
+		$db->method('getQueryBuilder')->willReturn($qb);
+		$appConfig = $this->createMock(IAppConfig::class);
+		$appConfig->method('getValueString')->willReturn('{"Retention: 30 days":4,"Retention: unlimited":9,"x":4}');
+		$appConfig->expects($this->never())->method('setValueString');
+		$tags = new TagService($db, $appConfig, new NullLogger(), $this->createMock(ContentLanguage::class), $this->createMock(ISystemTagManager::class));
+		$this->assertSame(['Retention: 30 days (folder rule)', 'Retention: unlimited'], $tags->managedTagNames());
+	}
+
 	/** Unknown/broken content language: no tag in a fallback language, callers pause tag sync */
 	public function testNoLabelWhenContentLanguageIsUnreliable(): void {
 		$this->expectException(\RuntimeException::class);

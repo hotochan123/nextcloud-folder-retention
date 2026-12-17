@@ -8,6 +8,7 @@ use OCA\FolderRetention\Listener\DavPluginListener;
 use OCA\FolderRetention\Listener\FilesScriptListener;
 use OCA\FolderRetention\Listener\NodeTagListener;
 use OCA\FolderRetention\Listener\UserDeletedListener;
+use OCA\FolderRetention\Notification\Notifier;
 use OCP\AppFramework\App;
 use OCP\AppFramework\Bootstrap\IBootContext;
 use OCP\AppFramework\Bootstrap\IBootstrap;
@@ -40,6 +41,8 @@ class Application extends App implements IBootstrap {
 		// deletion date in the Files app; class names as strings – dav and files are other apps
 		$context->registerEventListener('OCA\\DAV\\Events\\SabrePluginAddEvent', DavPluginListener::class);
 		$context->registerEventListener('OCA\\Files\\Event\\LoadAdditionalScriptsEvent', FilesScriptListener::class);
+		// notice before deletion (rules with "notify")
+		$context->registerNotifierService(Notifier::class);
 	}
 
 	public function boot(IBootContext $context): void {

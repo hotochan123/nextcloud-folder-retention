@@ -67,8 +67,8 @@
 						<NcIconSvgWrapper class="fr-chevron" :path="mdiChevronRight" :size="20" />
 						<span class="fr-group__name">{{ day.overdue ? t('folder_retention', 'Already due – next run') : formatDay(day.key) }}</span>
 						<span class="fr-chips">
-							<StatusChip :tone="state.settings.simulation ? 'sim' : 'delete'" :label="filesLabel(day.total)" />
-							<span class="fr-muted">{{ formatSize(day.size) }}</span>
+							<StatusChip tone="due" :label="filesLabel(day.total)" />
+							<span class="fr-muted so-num">{{ formatSize(day.size) }}</span>
 						</span>
 					</summary>
 					<div class="fr-day__body">
@@ -80,13 +80,13 @@
 							<summary class="fr-group">
 								<NcIconSvgWrapper class="fr-chevron" :path="mdiChevronRight" :size="20" />
 								<NcIconSvgWrapper class="fr-folder__icon" :path="mdiFolderOutline" :size="20" />
-								<span class="fr-group__name fr-path">{{ f.folder || t('folder_retention', 'No folder') }}</span>
+								<span class="fr-group__name fr-path" :title="f.accountId ? accountIdLabel(f.accountId) : undefined">{{ f.displayFolder || t('folder_retention', 'No folder') }}</span>
 								<span class="fr-chips">
 									<span class="fr-muted">{{ filesLabel(f.total) }} · {{ formatSize(f.size) }}</span>
 								</span>
 							</summary>
 							<div class="fr-files">
-								<table class="fr-files__table">
+								<table class="fr-files__table so-table">
 									<caption class="hidden-visually">
 										{{ t('folder_retention', 'Files that would be deleted') }}
 									</caption>
@@ -111,7 +111,7 @@
 											<th scope="col">
 												{{ t('folder_retention', 'Deletion from') }}
 											</th>
-											<th scope="col" class="fr-num">
+											<th scope="col" class="so-col-num">
 												{{ t('folder_retention', 'Size') }}
 											</th>
 										</tr>
@@ -128,13 +128,16 @@
 												</div>
 											</td>
 											<td>
-												{{ formatDate(item.referenceDate) }}
+												<span class="so-num">{{ formatDate(item.referenceDate) }}</span>
 												<div class="fr-muted fr-small">
 													{{ sourceLabel(item.referenceSource) }}
 												</div>
 											</td>
-											<td>{{ item.overdue ? t('folder_retention', 'due') : formatDate(item.expiresAt) }}</td>
-											<td class="fr-num">
+											<td>
+												<span v-if="item.overdue" class="so-chip so-chip--warn">{{ t('folder_retention', 'due') }}</span>
+												<span v-else class="so-num">{{ formatDate(item.expiresAt) }}</span>
+											</td>
+											<td class="so-col-num">
 												{{ formatSize(item.size) }}
 											</td>
 										</tr>
@@ -160,7 +163,7 @@ import NcIconSvgWrapper from '@nextcloud/vue/components/NcIconSvgWrapper'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import StatusChip from './StatusChip.vue'
 import { fetchPreview, state } from '../store.js'
-import { baseName, formatDate, formatDay, formatSize, groupUpcoming, sourceLabel } from '../format.js'
+import { accountIdLabel, baseName, formatDate, formatDay, formatSize, groupUpcoming, sourceLabel } from '../format.js'
 import { n, t } from '../l10n.js'
 
 const days = ref(30)
@@ -178,7 +181,7 @@ const filesLabel = (count) => n('folder_retention', '%n file', '%n files', count
 const items = computed(() => {
 	const q = search.value.trim().toLowerCase()
 	const all = result.value?.items ?? []
-	return q ? all.filter(i => i.path.toLowerCase().includes(q)) : all
+	return q ? all.filter(i => i.path.toLowerCase().includes(q) || (i.displayPath ?? '').toLowerCase().includes(q)) : all
 })
 const groups = computed(() => groupUpcoming(items.value))
 
@@ -213,16 +216,16 @@ onMounted(load)
 <style scoped lang="scss">
 .fr-upcoming {
 	&__intro {
-		margin-bottom: 12px;
-		color: var(--color-text-maxcontrast);
+		margin-bottom: var(--space-3);
+		color: var(--muted);
 	}
 
 	&__filters {
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
-		gap: 8px;
-		margin: 8px 0;
+		gap: var(--space-2);
+		margin: var(--space-2) 0;
 
 		input,
 		select {
@@ -236,25 +239,44 @@ onMounted(load)
 	}
 
 	&__summary {
-		margin: 8px 0;
+		margin: var(--space-2) 0;
+	}
+
+	// days as a register: framed, hairline rows
+	&__days {
+		border: 1px solid var(--border);
+		border-radius: var(--radius-md);
+		overflow: hidden;
 	}
 }
 
-.fr-day {
-	border-bottom: 1px solid var(--color-border);
+.fr-day + .fr-day {
+	border-top: 1px solid var(--border);
+}
+
+.fr-day > summary {
+	background: var(--surface-warm);
+}
+
+.fr-day[open] > summary {
+	border-bottom: 1px solid var(--border-soft);
 }
 
 .fr-day__body {
-	padding: 0 0 8px 28px;
+	padding: 0 var(--space-2) var(--space-2) 28px;
+}
+
+.fr-folder + .fr-folder {
+	border-top: 1px solid var(--border-soft);
 }
 
 .fr-group {
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
-	gap: 4px 8px;
-	padding: 6px 4px;
-	border-radius: var(--border-radius-element, 8px);
+	gap: var(--space-1) var(--space-2);
+	min-height: var(--so-row);
+	padding: var(--space-1) var(--space-2);
 	cursor: pointer;
 	list-style: none;
 
@@ -267,17 +289,18 @@ onMounted(load)
 	}
 
 	&:focus-visible {
-		outline: 2px solid var(--color-main-text);
-		outline-offset: -2px;
+		outline: none;
+		box-shadow: inset 0 0 0 2px var(--accent);
 	}
 
 	&--day .fr-group__name {
-		font-weight: bold;
+		font-weight: 600;
 	}
 }
 
 .fr-chevron {
-	transition: transform 0.1s ease;
+	color: var(--muted);
+	transition: transform var(--motion-fast) var(--ease-standard);
 }
 
 details[open] > summary .fr-chevron {
@@ -285,42 +308,36 @@ details[open] > summary .fr-chevron {
 }
 
 .fr-folder__icon {
-	color: var(--color-text-maxcontrast);
+	color: var(--muted);
 }
 
 .fr-chips {
 	display: inline-flex;
 	flex-wrap: wrap;
 	align-items: center;
-	gap: 4px 8px;
+	gap: var(--space-1) var(--space-2);
 }
 
 .fr-files {
-	padding: 0 0 8px 28px;
+	padding: 0 0 var(--space-2) 28px;
 	overflow-x: auto;
 
+	// Soothing table (.so-table: rubric head, hairline rows, .so-col-num right-aligned in mono)
 	&__table {
-		width: 100%;
-		min-width: 640px;
+		// the fixed columns take 44em; below this the file name column would shrink to nothing (phones)
+		min-width: max(640px, 58em);
 		table-layout: fixed;
-		border-collapse: collapse;
+		border: 1px solid var(--border);
 
 		th,
 		td {
-			padding: 4px 8px;
-			border-bottom: 1px solid var(--color-border);
-			text-align: start;
+			padding: var(--space-1) var(--space-2);
 			vertical-align: top;
+		}
+
+		td {
+			height: auto;
 			white-space: normal;
-		}
-
-		th {
-			font-weight: normal;
-			color: var(--color-text-maxcontrast);
-		}
-
-		tbody tr:last-child td {
-			border-bottom: none;
 		}
 	}
 }
@@ -342,19 +359,20 @@ details[open] > summary .fr-chevron {
 	width: 6em;
 }
 
-.fr-num {
-	text-align: end !important;
-}
-
 .fr-path {
 	overflow-wrap: anywhere;
 }
 
 .fr-muted {
-	color: var(--color-text-maxcontrast);
+	color: var(--muted);
 }
 
 .fr-small {
-	font-size: 0.85em;
+	font-size: var(--text-xs);
+}
+
+/* figures in mono, the column head stays in the rubric font */
+th.so-col-num {
+	font-family: var(--font-body);
 }
 </style>

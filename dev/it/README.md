@@ -1,23 +1,30 @@
 # Integration harness (dev/it)
 
 Replays the data-loss scenarios from the 0.7.4 audit against a **throwaway Nextcloud**
-(container `fret-it-<pid>`, SQLite, no published port). The production instance is never
-touched; neither is the App Store (groupfolders comes as a source tarball from GitHub).
+(container `fret-it-<pid>`, no published port) on SQLite, PostgreSQL, MariaDB or MySQL. The production instance is never
+touched; neither is the App Store (groupfolders comes as a source tarball from GitHub, kept in a
+cache shared with `dev/e2e` and `dev/shots`, see `dev/lib/groupfolders.sh`).
 
 ## Usage
 
 ```bash
 dev/it/run.sh                                   # working tree against nextcloud:34.0.4-apache
 IMAGE=nextcloud:35.0.1-apache dev/it/run.sh     # against NC 35 (groupfolders v23.x)
+DB=pgsql dev/it/run.sh                          # PostgreSQL 17 (also DB=mariadb: MariaDB 11.8, DB=mysql: MySQL 8.4)
+DB=all dev/it/run.sh                            # the four databases in parallel (the factory check "integration")
 APP_SRC=/path/to/unpacked/tree dev/it/run.sh    # a different tree, e.g. the baseline:
 #   git archive 5823086 | tar -x -C /tmp/fret-baseline && APP_SRC=/tmp/fret-baseline dev/it/run.sh
 ONLY=S1,S2 dev/it/run.sh                        # only selected scenarios
 KEEP=1 dev/it/run.sh                            # keep the container + logs
 ```
 
-More switches: `GF_TAG=v22.0.6` (pin the groupfolders release), `NO_GF=1` (S8 = SKIP),
+More switches: `GF_TAG=v22.0.6` (pin the groupfolders release), `FRET_GF_CACHE=<dir>` (groupfolders cache,
+default `~/.cache/folder_retention/groupfolders`; GitHub is only asked for a newer release, without GitHub
+the newest cached one is used), `NO_GF=1` (S8 = SKIP),
 `OLD_REV=fb4395c` (starting state of the update scenario S24, taken from the repo via `git archive`;
-the harness raises its max-version in the copy to that of `APP_SRC` so S24 also runs on NC 35).
+the harness raises its max-version in the copy to that of `APP_SRC` so S24 also runs on NC 35). The same variable names the older
+version of the deletion comparison S41; unset, S41 takes the highest tag `v*` and S24 `fb4395c`
+(`OLD_REV=v0.9.1 ONLY=S41 dev/it/run.sh` compares against 0.9.1).
 If `APP_SRC` has no `js/`, the harness builds it with `node:24-alpine` (`npm ci && npm run build`,
 writes `node_modules/` and `js/` into `APP_SRC`).
 
@@ -28,10 +35,16 @@ PASS|FAIL|SKIP <id> <text>
 Harness <pass>/<fail>/<skip>
 ```
 
+With `DB=all` each line carries the database before the ID (`PASS pgsql:S1 …`), each database
+ends with `Harness <db> <pass>/<fail>/<skip>`, the last line is the sum `Harness <pass>/<fail>/<skip>`;
+a run that ends without totals counts as `FAIL <db>:setup`. With a database every instance gets its
+own container `<instance>-db` on the default bridge, linked into the instance (`--link`, no network of
+its own: the host has few free address pools); the cleanup removes it with the instance.
+
 Exit code 1 as soon as any scenario FAILs. On failures the occ output of every run stays in
 `$TMPDIR/fret-it.*` (the path is printed at the end on stderr).
 
-**Runtime:** about 7.5 minutes (04.10.: 34.0.4 459 s, 35.0.1 460 s, 27/0/0 each; with S28/S29 34.0.4 455 s, 29/0/0; with S30/S31 34.0.4 504 s, 31/0/0; baseline 0.7.4: 184 s) (NC installation ~20 s, S10 creates 600 files, S23, S24, S26, S27 and S31 each start their own instance). With a baseline
+**Runtime:** about 7.5 minutes (04.10.: 34.0.4 459 s, 35.0.1 460 s, 27/0/0 each; with S28/S29 34.0.4 455 s, 29/0/0; with S30/S31 34.0.4 504 s, 31/0/0; baseline 0.7.4: 184 s) (NC installation ~20 s, S10 creates 600 files, S23, S24, S26, S27 and S31 each start their own instance); S41 adds about 1.5 to 2 minutes (two instances of its own, in parallel). With a baseline
 without `js/`, the npm build adds ~1 min.
 
 ## Scenarios
@@ -77,6 +90,8 @@ without `js/`, the npm build adds ~1 min.
 | S37 | superseded simulated hits: rule change marks them at once, overview groups and status filter keep them apart, a new simulated run logs fresh hits, a file moved to the trash bin is marked by `purge`, a real run marks deleted ones; migration 1005 marks existing entries whose rule changed or is gone | "Would delete" that no longer applies |
 | S38 | language of the tags from the settings: German, neutral ("⌛ 1 d"), English; each switch queues a full tag sync, files carry exactly the new tag, the app's old tags are deleted, a foreign tag stays; an unknown language is rejected (400) | Tag language |
 | S39 | deletion date for the Files app: WebDAV property `nc:folder-retention` for a folder (its rule, "own") and a file in it (date = upload + 1 week, rule source by name); the share recipient gets the same date without the owner's folder name; the Files page loads the script; switched off, the property is gone | Files app |
+| S40 | rule 1 day with "notify" on bob's folder S40 and a team folder subfolder (creator carol), files 10 days old: run 1 → both stay, log `notified` with the name, one `oc_notifications` row each; run 2 → nothing deleted, no second notice; notices moved 25 h back → both in the trash bin; simulation → log `simulation:would_notify` "Would notify: bob", no new notification | Notice before deletion (job 665) |
+| S41 | deletion comparison: instances `$C-s41old` (app from `OLD_REV`, default the highest tag `v*`) and `$C-s41new` (working tree), built and run in parallel with the same 30 files (table `S41_SET` in `s41.sh`: default rules personal 3 days and general 1 week, periods of days and weeks, never, inherited, "this level only", reference upload, creation, modification and none, personal folders, a work space, a Team folder, a share, a WebDAV copy, a restore, a rewrite, a block, notices, each just before or after its deadline). Six days: 0 real, 1 simulation, 2 and 3 real, 4 deletion limit 2, then resume and lift the block, 5 real; a day = every time column the app reads (`S41_SHIFT`) 86400 s back. After each day per instance: each file in the trash bin or at its place exactly as the table says, with size and md5 of the seed, never gone, one log line `real:deleted` per move, a real notice at least a day before a notified file goes; without notices old and new move the same files on the same day. A deviation names file, day, version, expected and actual (all in `$WORK/s41-diff.txt`) | Release check (user decision 2026-12-17) |
 
 Expectations are deliberately tolerant (file present / in the trash bin / somewhere on disk instead
 of exact status strings) so the 0.8.0 implementation is checked fairly. S10 detects the block
@@ -85,7 +100,9 @@ outside the result table.
 
 ## How files "age"
 
-Directly in the SQLite DB (`data/nextcloud.db`, prefix `oc_`), helper `age()`:
+Directly in the database (prefix `oc_`) through `sql.php`, which connects to whatever the instance's
+`config.php` names (SQLite, PostgreSQL, MySQL/MariaDB), helper `age()`. The harness's SQL is written to run
+on all four (no `INSERT OR REPLACE`, no `sqlite_master`; `sql.php --tables` and `--columns` instead):
 
 - `oc_filecache.mtime` → reference for basis=modified (and fallback of the 0.7.x chain)
 - `oc_filecache_extended.upload_time` → "since stored in Nextcloud"

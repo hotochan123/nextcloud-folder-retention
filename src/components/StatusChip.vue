@@ -1,48 +1,30 @@
 <template>
-	<span class="fr-status" :class="`fr-status--${tone}`">{{ label }}</span>
+	<span class="fr-status so-chip" :class="TONE_CHIP[tone]">{{ label }}</span>
 </template>
 
 <script setup>
 defineProps({
-	/** delete | sim | old | skip | error, see CATEGORY_TONE */
+	/** delete | sim | due | old | skip | error, see CATEGORY_TONE */
 	tone: { type: String, required: true },
 	label: { type: String, required: true },
 })
+
+/*
+ * Soothing chip, shape + word: deleted = ■ (done), would delete / due = ▲, error = ✕,
+ * skipped = no mark, superseded = dashed frame without a mark (no longer applies).
+ */
+const TONE_CHIP = {
+	delete: 'so-chip--closed',
+	sim: 'so-chip--warn',
+	due: 'so-chip--warn',
+	old: 'so-chip--plain so-chip--inherited fr-status--old',
+	skip: 'so-chip--plain',
+	error: 'so-chip--danger',
+}
 </script>
 
-<style scoped lang="scss">
-.fr-status {
-	display: inline-block;
-	padding: 1px 8px;
-	border-radius: var(--border-radius-pill, 999px);
-	font-size: 0.9em;
-	font-weight: normal;
-
-	&--delete {
-		background: var(--fr-delete);
-		color: var(--fr-delete-on);
-	}
-
-	&--sim {
-		border: 1px solid var(--fr-delete);
-		color: var(--fr-delete-text-outline);
-	}
-
-	// superseded simulated hit: like "would delete", but faded out – it no longer applies
-	&--old {
-		border: 1px dashed var(--color-border-maxcontrast);
-		color: var(--color-text-maxcontrast);
-	}
-
-	&--skip {
-		background: var(--color-background-dark);
-		color: var(--color-main-text);
-	}
-
-	&--error {
-		// in Nextcloud 34, --color-error is a light background tone; white text on it is unreadable
-		background: var(--color-element-error, #c00);
-		color: #fff;
-	}
+<style scoped>
+.fr-status--old {
+	color: var(--muted);
 }
 </style>

@@ -27,7 +27,23 @@ final class RetentionRoot {
 		/** display name, e.g. "SVZ Workspace - Academy" or "Personal · alice" */
 		public readonly string $label,
 		public readonly array $userIds,
+		/**
+		 * Label to show (never stored): "Personal · Anna Müller" for an account with a long ID;
+		 * null = $label. Stored texts (log paths, lock labels) keep $label with the account ID.
+		 */
+		public readonly ?string $shownLabel = null,
 	) {
+	}
+
+	/** Label for the UI, see $shownLabel */
+	public function shown(): string {
+		return $this->shownLabel ?? $this->label;
+	}
+
+	/** Display path for the UI: like displayPath(), with the shown label */
+	public function shownPath(string $internalPath): string {
+		$rel = $this->rootPath === '' ? $internalPath : ltrim(substr($internalPath, strlen($this->rootPath)), '/');
+		return $rel === '' ? $this->shown() : $this->shown() . '/' . $rel;
 	}
 
 	/** Stable key for sorting and the job cursor */

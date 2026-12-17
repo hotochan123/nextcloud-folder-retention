@@ -31,7 +31,7 @@ class TreeService {
 		$nodes = [];
 		foreach ($this->roots->getRoots() as $root) {
 			$children = $this->fileCache->childFolders($root->rootId);
-			$nodes[] = $this->node($root, $root->rootId, $root->label, $root->rootPath, null, count($children), [$root->rootId], $ruleSet, $ruleEntities);
+			$nodes[] = $this->node($root, $root->rootId, $root->shown(), $root->rootPath, null, count($children), [$root->rootId], $ruleSet, $ruleEntities);
 		}
 		usort($nodes, fn ($a, $b) => [$a['kind'] === RetentionRoot::KIND_HOME, mb_strtolower($a['name'])] <=> [$b['kind'] === RetentionRoot::KIND_HOME, mb_strtolower($b['name'])]);
 		return $nodes;
@@ -88,6 +88,7 @@ class TreeService {
 			'parentId' => $r['parent'],
 			'name' => $r['name'],
 			'path' => $root->displayPath($r['path']),
+			'displayPath' => $root->shownPath($r['path']),
 			'kind' => $root->kind,
 			'isRoot' => false,
 			'childCount' => $childCount[$r['fileid']] ?? 0,
@@ -133,6 +134,7 @@ class TreeService {
 					'folderId' => $d['fileid'],
 					'name' => $d['name'],
 					'path' => $root->displayPath($d['path']),
+					'displayPath' => $root->shownPath($d['path']),
 					'label' => $rule->period->label($this->l),
 					'never' => $rule->period->isNever(),
 					'scope' => $rule->scope?->value,
@@ -160,6 +162,8 @@ class TreeService {
 			'parentId' => $parentId,
 			'name' => $name,
 			'path' => $root->displayPath($path),
+			// the same path with the account's display name (UI only; path stays the stored form)
+			'displayPath' => $root->shownPath($path),
 			'kind' => $root->kind,
 			'isRoot' => $id === $root->rootId,
 			// account behind a personal or workspace scope (only at the root, for the toggle)
@@ -179,7 +183,7 @@ class TreeService {
 		$sourceName = null;
 		if ($sourceId !== null) {
 			$sourceName = $sourceId === $root->rootId
-				? $root->label
+				? $root->shown()
 				: ($this->fileCache->getNames([$sourceId])[$sourceId] ?? ('#' . $sourceId));
 		}
 		return [

@@ -15,11 +15,11 @@ use OCA\FolderRetention\Db\LogMapper;
  * SQL cannot derive the parent folder of a path portably.
  *
  * @psalm-import-type LogFilter from LogMapper
- * @psalm-type Counts = array{deleted: int, would_delete: int, superseded: int, skipped: int, error: int}
+ * @psalm-type Counts = array{deleted: int, would_delete: int, superseded: int, notified: int, would_notify: int, skipped: int, error: int}
  */
 class LogSummary {
 	/** Status groups like the log's status filter; categoryOf() in src/format.js mirrors this */
-	public const CATEGORIES = ['deleted', 'would_delete', 'superseded', 'skipped', 'error'];
+	public const CATEGORIES = ['deleted', 'would_delete', 'superseded', 'notified', 'would_notify', 'skipped', 'error'];
 
 	public function __construct(
 		private LogMapper $mapper,
@@ -94,6 +94,8 @@ class LogSummary {
 		return match (true) {
 			$status === LogEntry::STATUS_DELETED => 'deleted',
 			$status === LogEntry::STATUS_WOULD_DELETE => $superseded ? 'superseded' : 'would_delete',
+			$status === LogEntry::STATUS_NOTIFIED => 'notified',
+			$status === LogEntry::STATUS_WOULD_NOTIFY => 'would_notify',
 			str_starts_with($status, 'skipped') => 'skipped',
 			default => 'error',
 		};

@@ -191,6 +191,32 @@ class LogMapper extends QBMapper {
 	}
 
 	/**
+	 * Newest notice before deletion per file ID in one mode – a notice in simulation mode never
+	 * counts for a real run.
+	 *
+	 * @param list<int> $fileIds
+	 * @return array<int, int> fileid → timestamp
+	 */
+	public function lastNoticed(array $fileIds, string $mode): array {
+		$out = [];
+		foreach (array_chunk(array_values(array_unique($fileIds)), 1000) as $chunk) {
+			$qb = $this->db->getQueryBuilder();
+			$qb->select('file_id')->selectAlias($qb->func()->max('deleted_at'), 'last')
+				->from($this->getTableName())
+				->where($qb->expr()->in('file_id', $qb->createNamedParameter($chunk, IQueryBuilder::PARAM_INT_ARRAY)))
+				->andWhere($qb->expr()->eq('mode', $qb->createNamedParameter($mode)))
+				->andWhere($qb->expr()->eq('status', $qb->createNamedParameter($mode === LogEntry::MODE_REAL ? LogEntry::STATUS_NOTIFIED : LogEntry::STATUS_WOULD_NOTIFY)))
+				->groupBy('file_id');
+			$result = $qb->executeQuery();
+			while ($row = $result->fetch()) {
+				$out[(int)$row['file_id']] = (int)$row['last'];
+			}
+			$result->closeCursor();
+		}
+		return $out;
+	}
+
+	/**
 	 * The newest entry of this file ID, if it reports exactly the same again (mode, status, rule,
 	 * message) – e.g. the same error every night. The caller then moves its time forward instead
 	 * of adding a row per run.

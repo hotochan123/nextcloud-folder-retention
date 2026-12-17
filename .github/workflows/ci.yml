@@ -53,20 +53,6 @@ jobs:
           curl -fsSL -o /tmp/info.xsd https://apps.nextcloud.com/schema/apps/info.xsd
           xmllint --noout --schema /tmp/info.xsd appinfo/info.xml
 
-      # Packs a release archive from the state just built. Catches missing
-      # files and sources packed by mistake before they end up in the store.
-      # Signing happens only locally (it needs the private key).
-      # ALLOW_UNRELEASED=1: most pushes are not a release, so a missing
-      # CHANGELOG section or version bump is only a warning here.
-      - name: Pack a test release archive
-        run: SKIP_BUILD=1 ALLOW_UNRELEASED=1 SIGN=0 INFO_XSD=/tmp/info.xsd sh scripts/package.sh
-
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: folder_retention-tarball
-          path: dist/folder_retention-*.tar.gz*
-          retention-days: 7
-
   php:
     name: PHPUnit (${{ matrix.server }}, PHP ${{ matrix.php }})
     runs-on: ubuntu-latest

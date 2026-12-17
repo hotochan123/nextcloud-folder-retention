@@ -13,6 +13,8 @@ final class RunStats {
 	public int $deleted = 0;
 	/** detected as "would delete" in simulation mode */
 	public int $simulated = 0;
+	/** files whose notice before deletion was due (rules with "notify"; simulation included) */
+	public int $notified = 0;
 	public int $skipped = 0;
 	public int $errors = 0;
 	/** retention tags newly assigned / removed */
@@ -41,6 +43,9 @@ final class RunStats {
 		];
 		if ($this->tagsAdded + $this->tagsRemoved > 0) {
 			$parts[] = $l->t('tags +%1$d/−%2$d', [$this->tagsAdded, $this->tagsRemoved]);
+		}
+		if ($this->notified > 0) {
+			$parts[] = $l->t('notices %d', [$this->notified]);
 		}
 		if ($this->blocked > 0) {
 			$parts[] = $l->t('blocked %d', [$this->blocked]);

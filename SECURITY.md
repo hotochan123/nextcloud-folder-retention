@@ -11,10 +11,10 @@ Folder Retention was written by AI coding agents (Anthropic's Claude Code), not
 by hand. It has had no independent human code review and no security audit.
 In October 2026 AI agents reviewed the code for data-loss and security
 problems; the fixes are listed in [`CHANGELOG.md`](CHANGELOG.md) (0.8.0 to
-0.8.2), and the known limits are described under
-[Limitations](README.md#limitations) in the README. Please evaluate the app
-yourself before you rely on it. Details:
-[How this app was built](README.md#how-this-app-was-built-ai-disclosure).
+0.8.2), and the known limits are listed under
+[Known limits](docs/ADMIN.md#known-limits) in `docs/ADMIN.md`. Please evaluate
+the app yourself before you rely on it. Details:
+[How this app is built](README.md#how-this-app-is-built-ai-disclosure).
 
 ## Reporting a vulnerability
 
@@ -49,14 +49,14 @@ In scope:
   make it delete a file that no rule makes due — this counts as a security
   problem here, not just a bug;
 - the admin API (missing admin check, missing password confirmation, CSRF);
-- the release tooling (`scripts/package.sh`) and the CI configuration, as far
-  as they affect what gets shipped.
+- the contents of the release archive and the CI configuration, as far as
+  they affect what gets shipped.
 
 Out of scope:
 
 - Nextcloud server itself and other apps (files_trashbin, groupfolders, …) —
   please report those to Nextcloud (<https://nextcloud.com/security/>);
 - the configuration of your server, cron or proxy;
-- the limits the README documents as known, as long as they stay within the
+- the limits documented as known in `docs/ADMIN.md`, as long as they stay within the
   stated bounds, and the tools under `dev/` and `tests/`, which are not part
   of a release.

@@ -15,6 +15,7 @@
 # Environment:
 #   IMAGE=nextcloud:34.0.4-apache   Nextcloud image
 #   GF_TAG=v22.0.6                  pin the groupfolders release (default: newest matching one)
+#   FRET_GF_CACHE=<dir>             groupfolders cache shared with dev/it and dev/e2e (dev/lib/groupfolders.sh)
 #   GECKODRIVER=/path/geckodriver   default: dev/shots/.tools/geckodriver (downloaded if missing)
 #   OUT=<dir>                       output directory (default: screenshots/ in the repo)
 #   KEEP=1                          leave the container running afterwards (prints its address)
@@ -25,6 +26,8 @@ set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd "$HERE/../.." && pwd)"
+# shellcheck source=../lib/groupfolders.sh
+. "$HERE/../lib/groupfolders.sh"
 IMAGE="${IMAGE:-nextcloud:34.0.4-apache}"
 C="fret-shots-$$"
 KEEP="${KEEP:-0}"
@@ -104,18 +107,12 @@ occ app:disable recommendations >/dev/null 2>&1 || true
 occ app:disable support >/dev/null 2>&1 || true
 
 # groupfolders from GitHub (source tarball; the occ commands are enough, the Files app shows
-# Team folders as normal mounts). Never apps.nextcloud.com.
+# Team folders as normal mounts). Never apps.nextcloud.com. From the cache shared with dev/it and
+# dev/e2e (dev/lib/groupfolders.sh); GitHub is only asked for a newer release.
 major=$(occ status --output=json | sed -n 's/.*"versionstring":"\([0-9]*\)\..*/\1/p')
-tag="${GF_TAG:-}"
-if [[ -z "$tag" ]]; then
-	tag=$(curl -fsSL "https://api.github.com/repos/nextcloud/groupfolders/releases?per_page=100" \
-		| sed -n 's/.*"tag_name": *"\(v[0-9.]*\)".*/\1/p' | grep -E "^v$((major - 12))\.[0-9]+\.[0-9]+$" \
-		| sort -V | tail -n1 || true)
-fi
-[[ -n "$tag" ]] || { echo "no groupfolders release for NC $major on GitHub" >&2; exit 2; }
-info "groupfolders $tag"
-curl -fsSL -o "$WORK/gf.tgz" "https://github.com/nextcloud/groupfolders/archive/refs/tags/$tag.tar.gz"
-docker cp "$WORK/gf.tgz" "$C:/tmp/gf.tgz" >/dev/null
+gf_fetch "$major" || { echo "$GF_WHY" >&2; exit 2; }
+info "groupfolders $GF_TAG_USED ($GF_FROM)"
+docker cp "$GF_TGZ" "$C:/tmp/gf.tgz" >/dev/null
 docker exec "$C" sh -c 'mkdir -p /var/www/html/custom_apps/groupfolders \
 	&& tar xzf /tmp/gf.tgz --strip-components=1 -C /var/www/html/custom_apps/groupfolders \
 	&& chown -R www-data:www-data /var/www/html/custom_apps/groupfolders'

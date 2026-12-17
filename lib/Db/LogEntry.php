@@ -52,6 +52,13 @@ class LogEntry extends Entity implements JsonSerializable {
 	 * trash bin. Counts as an error; the area is locked afterwards (Settings::blockRoot).
 	 */
 	public const STATUS_DELETED_FINAL = 'deleted_final';
+	/**
+	 * Notice before deletion (rules with "notify"): the message names who was notified (simulation:
+	 * who would have been). Its time (deleted_at) delays the deletion by Decision::NOTICE_LEAD.
+	 */
+	public const STATUS_NOTIFIED = 'notified';
+	/** The same in simulation mode: nobody was notified, the message names who would have been */
+	public const STATUS_WOULD_NOTIFY = 'would_notify';
 	/** Feedback to occ only, not logged: area locked, nothing attempted */
 	public const STATUS_SKIPPED_BLOCKED = 'skipped_blocked';
 

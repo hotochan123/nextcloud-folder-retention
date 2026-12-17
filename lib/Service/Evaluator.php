@@ -37,6 +37,15 @@ class Evaluator {
 		if ($reference === null) {
 			return new Decision($file, $resolution, null, null, Decision::SKIP_NO_DATE);
 		}
-		return new Decision($file, $resolution, $reference, $rule->period->expiresAt($reference->timestamp, $tz));
+		$expiresAt = $rule->period->expiresAt($reference->timestamp, $tz);
+		if (!$rule->notify) {
+			return new Decision($file, $resolution, $reference, $expiresAt, ruleExpiresAt: $expiresAt);
+		}
+		// A notice counts for this due date only if it came within its notice window: a notice from
+		// before the file was modified or restored (later due date) needs a new one
+		$noticed = $file->noticedAt !== null && $file->noticedAt >= $expiresAt - Decision::NOTICE_LEAD;
+		$deleteFrom = max($expiresAt, ($noticed ? $file->noticedAt : $now) + Decision::NOTICE_LEAD);
+		$noticeDue = !$noticed && $now >= $expiresAt - Decision::NOTICE_LEAD;
+		return new Decision($file, $resolution, $reference, $deleteFrom, ruleExpiresAt: $expiresAt, noticeDue: $noticeDue);
 	}
 }

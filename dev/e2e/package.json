@@ -1,0 +1,10 @@
+{
+	"name": "folder-retention-e2e",
+	"version": "0.0.0",
+	"private": true,
+	"type": "module",
+	"license": "AGPL-3.0-or-later",
+	"devDependencies": {
+		"@playwright/test": "1.49.1"
+	}
+}

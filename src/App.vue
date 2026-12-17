@@ -1,6 +1,6 @@
 <template>
 	<div class="section fr-main">
-		<h2>{{ t('folder_retention', 'Folder retention') }}</h2>
+		<h2 class="so-title">{{ t('folder_retention', 'Folder retention') }}</h2>
 		<p class="fr-intro">
 			{{ t('folder_retention', 'Retention periods are attached to folders. A daily background job moves expired files to the trash – what counts is always the current location.') }}
 		</p>
@@ -26,7 +26,7 @@
 			</p>
 			<ul class="fr-blocked">
 				<li v-for="b in blocked" :key="b.key" class="fr-blocked__item">
-					<span><strong>{{ b.label }}</strong> · {{ formatDate(b.at) }} · {{ b.reason }}</span>
+					<span><strong>{{ b.displayLabel ?? b.label }}</strong> · {{ formatDate(b.at) }} · {{ b.reason }}</span>
 					<NcButton variant="secondary" :disabled="unblocking" @click="onUnblock(b)">
 						{{ t('folder_retention', 'Lift block') }}
 					</NcButton>
@@ -50,12 +50,12 @@
 		</NcNoteCard>
 
 		<div v-else class="fr-layout">
-			<section class="fr-tree" aria-labelledby="fr-tree-title">
-				<div class="fr-tree__head">
+			<section class="fr-tree so-panel" aria-labelledby="fr-tree-title">
+				<div class="fr-tree__head so-panel__head">
 					<h3 id="fr-tree-title">
 						{{ t('folder_retention', 'Folders') }}
 					</h3>
-					<span v-if="dirtyCount" class="fr-unsaved" role="status">
+					<span v-if="dirtyCount" class="fr-unsaved so-chip so-chip--warn" role="status">
 						{{ n('folder_retention', '%n unsaved change', '%n unsaved changes', dirtyCount) }}
 					</span>
 					<div class="fr-tree__buttons">
@@ -74,7 +74,7 @@
 						</NcButton>
 					</div>
 				</div>
-				<div class="fr-tree__cols" aria-hidden="true">
+				<div class="fr-tree__cols so-rubric" aria-hidden="true">
 					<span>{{ t('folder_retention', 'Folder') }}</span><span>{{ t('folder_retention', 'Period') }}</span><span>{{ t('folder_retention', 'Source') }}</span>
 				</div>
 				<ul class="fr-tree__list" :aria-label="t('folder_retention', 'Folder tree')">
@@ -132,9 +132,9 @@ async function onUnblock(entry) {
 		await updateSettings(unblockPayload([entry]))
 		const still = blocked.value.some(b => b.key === entry.key)
 		if (still) {
-			showError(t('folder_retention', '“{name}” has been blocked again in the meantime – please check the reason', { name: entry.label }))
+			showError(t('folder_retention', '“{name}” has been blocked again in the meantime – please check the reason', { name: entry.displayLabel ?? entry.label }))
 		} else {
-			showSuccess(t('folder_retention', 'Block for “{name}” lifted – the next run will delete there again', { name: entry.label }))
+			showSuccess(t('folder_retention', 'Block for “{name}” lifted – the next run will delete there again', { name: entry.displayLabel ?? entry.label }))
 		}
 	} catch (e) {
 		if (!e?.cancelled) {
@@ -173,32 +173,37 @@ window.addEventListener('beforeunload', (e) => {
 <style scoped lang="scss">
 .fr-main {
 	max-width: 1500px;
+	color: var(--fg);
 
 	h2 {
 		margin-top: 0;
-		font-size: 1.5em;
-		font-weight: bold;
+		margin-bottom: var(--space-1);
+		font-size: var(--text-xl);
+		font-weight: 600;
 	}
 }
 
+// page head: title and intro, closed by the Soothing rule line
 .fr-intro {
-	margin-bottom: 16px;
-	color: var(--color-text-maxcontrast);
+	margin-bottom: var(--space-6);
+	padding-bottom: var(--space-4);
+	border-bottom: 1px solid var(--so-rule);
+	color: var(--muted);
 }
 
 .fr-banner {
-	margin-bottom: 16px;
+	margin-bottom: var(--space-4);
 }
 
 .fr-blocked {
-	margin: 8px 0;
+	margin: var(--space-2) 0;
 	padding-inline-start: 20px;
 	list-style: disc;
 
 	&__item {
 		display: flex;
 		align-items: center;
-		gap: 12px;
+		gap: var(--space-3);
 		margin-bottom: 6px;
 	}
 }
@@ -207,11 +212,11 @@ window.addEventListener('beforeunload', (e) => {
 	display: grid;
 	grid-template-columns: minmax(0, 1fr) minmax(320px, 420px);
 	align-items: start;
-	gap: 24px;
+	gap: var(--space-6);
 
 	&__detail {
 		position: sticky;
-		top: 12px;
+		top: var(--space-3);
 	}
 }
 
@@ -219,47 +224,33 @@ window.addEventListener('beforeunload', (e) => {
 	min-width: 0;
 
 	&__head {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: 8px;
-		margin-bottom: 4px;
-
 		h3 {
 			margin: 0;
-			font-weight: bold;
+			font-size: var(--text-lg);
+			font-weight: 600;
 		}
 	}
 
 	&__buttons {
 		display: flex;
-		gap: 4px;
+		gap: var(--space-1);
 		margin-inline-start: auto;
 	}
 
+	// column heads in rubric style, like a Soothing table head
 	&__cols {
 		display: grid;
 		grid-template-columns: minmax(0, 1fr) 9em 13em;
-		gap: 8px;
-		padding: 4px 8px 4px 44px;
-		border-bottom: 1px solid var(--color-border);
-		color: var(--color-text-maxcontrast);
-		font-size: 0.85em;
+		gap: var(--space-2);
+		padding: var(--space-2) var(--space-3) var(--space-2) 44px;
+		border-bottom: 1px solid var(--border);
+		background: var(--surface-warm);
 	}
 
 	&__list {
-		margin: 4px 0 0;
+		margin: 0;
 		padding: 0;
 	}
-}
-
-.fr-unsaved {
-	padding: 2px 8px;
-	border-radius: var(--border-radius-pill, 999px);
-	background: var(--color-warning, #eca700);
-	color: var(--color-warning-text-dark, #000);
-	font-size: 0.85em;
-	font-weight: bold;
 }
 
 @media (max-width: 1100px) {

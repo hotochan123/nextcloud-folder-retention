@@ -45,6 +45,65 @@ class EvaluatorTest extends TestCase {
 		return new FileRow(99, 1, $parent, 'x/y.txt', $mtime, $created, $upload);
 	}
 
+	/** folder 30: 1 week from upload, with "notify" */
+	private function notifyRules(): RuleSet {
+		return new RuleSet($this->rules->default, [30 => new RetentionRule(4, 30, Period::of(1, PeriodUnit::Week), Scope::Inherit, Basis::Created, notify: true)]);
+	}
+
+	private function notifyFile(int $upload, ?int $noticedAt): FileRow {
+		return new FileRow(99, 1, 30, 'x/y.txt', $upload, null, $upload, noticedAt: $noticedAt);
+	}
+
+	public function testNotifyOverdueWithoutNoticeIsNoticedNowAndDeletedADayLater(): void {
+		$d = $this->evaluator->evaluate($this->notifyFile($this->ts('2026-12-01 12:00'), null), [30, 1], $this->notifyRules(), true, $this->tz, $this->now);
+		$this->assertSame($this->ts('2026-12-08 12:00'), $d->ruleExpiresAt);
+		$this->assertTrue($d->noticeDue);
+		$this->assertSame($this->now + 86400, $d->expiresAt);
+		$this->assertFalse($d->isDueAt($this->now));
+	}
+
+	public function testNotifyNoticeWindowOpensOneDayBeforeTheRuleDate(): void {
+		// due by the rule in 25 hours: no notice yet, the rule date stands
+		$upload = $this->now + 25 * 3600 - 7 * 86400;
+		$d = $this->evaluator->evaluate($this->notifyFile($upload, null), [30, 1], $this->notifyRules(), true, $this->tz, $this->now);
+		$this->assertFalse($d->noticeDue);
+		$this->assertSame($d->ruleExpiresAt, $d->expiresAt);
+
+		// due by the rule in 23 hours: notice now, deletion a day from now (one hour after the rule date)
+		$upload = $this->now + 23 * 3600 - 7 * 86400;
+		$d = $this->evaluator->evaluate($this->notifyFile($upload, null), [30, 1], $this->notifyRules(), true, $this->tz, $this->now);
+		$this->assertTrue($d->noticeDue);
+		$this->assertSame($this->now + 86400, $d->expiresAt);
+	}
+
+	public function testNotifyNoticedFileIsDueADayAfterTheNotice(): void {
+		$upload = $this->ts('2026-12-01 12:00');
+		$noticed = $this->now - 3600;
+		$d = $this->evaluator->evaluate($this->notifyFile($upload, $noticed), [30, 1], $this->notifyRules(), true, $this->tz, $this->now);
+		$this->assertFalse($d->noticeDue);
+		$this->assertSame($noticed + 86400, $d->expiresAt);
+		$this->assertFalse($d->isDueAt($this->now));
+		$this->assertTrue($d->isDueAt($noticed + 86400));
+	}
+
+	public function testNotifyNoticeBeforeAModificationNeedsANewOne(): void {
+		// basis "modified": the notice of the old due date does not count after the file changed
+		$rules = new RuleSet($this->rules->default, [30 => new RetentionRule(4, 30, Period::of(1, PeriodUnit::Week), Scope::Inherit, Basis::Modified, notify: true)]);
+		$oldNotice = $this->ts('2026-12-10 12:00');
+		$f = new FileRow(99, 1, 30, 'x/y.txt', $this->ts('2026-12-20 12:00'), null, $this->ts('2026-01-01'), noticedAt: $oldNotice);
+		$d = $this->evaluator->evaluate($f, [30, 1], $rules, true, $this->tz, $this->now);
+		$this->assertSame($this->ts('2026-12-27 12:00'), $d->ruleExpiresAt);
+		$this->assertTrue($d->noticeDue, 'notice of 10 Dec is older than the new notice window');
+		$this->assertSame($this->now + 86400, $d->expiresAt);
+	}
+
+	public function testWithoutNotifyTheNoticeChangesNothing(): void {
+		$f = $this->file(5, null, $this->ts('2026-08-01 12:00'), $this->ts('2026-08-01 12:00'));
+		$d = $this->evaluator->evaluate($f->withNotice($this->now), [5, 1], $this->rules, true, $this->tz, $this->now);
+		$this->assertSame($this->ts('2026-09-01 12:00'), $d->expiresAt);
+		$this->assertFalse($d->noticeDue);
+	}
+
 	public function testDefaultRuleUsesUploadTime(): void {
 		// The client's creation time (years back) does not count – only storage in Nextcloud
 		$f = $this->file(5, $this->ts('2019-01-01 12:00'), $this->ts('2026-08-01 12:00'), $this->ts('2026-09-20 12:00'));

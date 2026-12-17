@@ -48,8 +48,8 @@ class LogSummaryTest extends TestCase {
 		$this->assertSame(2, $result['total']);
 		$this->assertSame(['2026-10-04', '2026-10-03'], array_column($result['days'], 'date'));
 		$this->assertSame(2, $result['days'][0]['total']);
-		$this->assertSame(['deleted' => 0, 'would_delete' => 1, 'superseded' => 0, 'skipped' => 1, 'error' => 0], $result['days'][0]['counts']);
-		$this->assertSame(['deleted' => 1, 'would_delete' => 0, 'superseded' => 0, 'skipped' => 0, 'error' => 1], $result['days'][1]['counts']);
+		$this->assertSame(['deleted' => 0, 'would_delete' => 1, 'superseded' => 0, 'notified' => 0, 'would_notify' => 0, 'skipped' => 1, 'error' => 0], $result['days'][0]['counts']);
+		$this->assertSame(['deleted' => 1, 'would_delete' => 0, 'superseded' => 0, 'notified' => 0, 'would_notify' => 0, 'skipped' => 0, 'error' => 1], $result['days'][1]['counts']);
 	}
 
 	public function testDayBoundsCoverTheLocalDayIncludingDaylightSavingChange(): void {
@@ -81,7 +81,7 @@ class LogSummaryTest extends TestCase {
 		$folders = $this->summary()->folders(['from' => 1, 'to' => 2]);
 		$this->assertSame(['', 'Team/Folder 2', 'Team/Folder 2/sub', 'Team/Folder 10'], array_column($folders, 'folder'));
 		$this->assertSame(2, $folders[1]['total']);
-		$this->assertSame(['deleted' => 0, 'would_delete' => 1, 'superseded' => 0, 'skipped' => 1, 'error' => 0], $folders[1]['counts']);
+		$this->assertSame(['deleted' => 0, 'would_delete' => 1, 'superseded' => 0, 'notified' => 0, 'would_notify' => 0, 'skipped' => 1, 'error' => 0], $folders[1]['counts']);
 		$this->assertSame(1, $folders[2]['counts']['error']);
 		$this->assertSame([['from' => 1, 'to' => 2]], $this->filters);
 	}
@@ -109,7 +109,7 @@ class LogSummaryTest extends TestCase {
 			$this->row('Alpha/e.pdf', 'would_delete', '2026-10-04 02:00', superseded: true),
 		];
 		$day = $this->summary()->days([], 10, 0)['days'][0];
-		$this->assertSame(['deleted' => 1, 'would_delete' => 1, 'superseded' => 3, 'skipped' => 0, 'error' => 0], $day['counts']);
+		$this->assertSame(['deleted' => 1, 'would_delete' => 1, 'superseded' => 3, 'notified' => 0, 'would_notify' => 0, 'skipped' => 0, 'error' => 0], $day['counts']);
 
 		$folders = $this->summary()->folders(['from' => 1, 'to' => 2]);
 		$this->assertSame(
@@ -125,6 +125,8 @@ class LogSummaryTest extends TestCase {
 		$this->assertSame('would_delete', LogSummary::category('would_delete'));
 		$this->assertSame('superseded', LogSummary::category('would_delete', true));
 		$this->assertSame('deleted', LogSummary::category('deleted', true), 'only a simulated hit can be superseded');
+		$this->assertSame('notified', LogSummary::category('notified'), 'a notice before deletion has its own group');
+		$this->assertSame('would_notify', LogSummary::category('would_notify'), 'a simulated notice is counted apart');
 		$this->assertSame('a/b', LogSummary::folderOf('a/b/c.txt'));
 		$this->assertSame('', LogSummary::folderOf('c.txt'));
 		$this->assertSame('skipped', LogSummary::category('skipped_blocked'));

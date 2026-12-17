@@ -4,7 +4,7 @@
 			<div class="fr-row__main">
 				<button v-if="expandable"
 					type="button"
-					class="fr-chevron"
+					class="fr-chevron so-reset-btn"
 					:class="{ 'fr-chevron--open': expanded }"
 					:aria-expanded="expanded ? 'true' : 'false'"
 					:aria-label="expanded ? t('folder_retention', 'Collapse {name}', { name: label }) : t('folder_retention', 'Expand {name}', { name: label })"
@@ -16,11 +16,12 @@
 				<NcIconSvgWrapper class="fr-icon" :path="icon" :size="20" />
 				<button v-if="selectable"
 					type="button"
-					class="fr-name"
-					:title="node?.path ?? label"
+					class="fr-name so-reset-btn"
+					:title="tooltip"
 					:aria-current="selected ? 'true' : undefined"
 					@click="state.selected = nodeKey">
-					<span class="fr-name__text">{{ label }}</span>
+					<!-- account roots wrap instead of being cut: the shortened ID that tells two equal names apart sits at the end -->
+					<span class="fr-name__text" :class="{ 'fr-name__text--wrap': isAccountRoot }">{{ label }}</span>
 					<span v-if="dirty" class="fr-dirty" :title="t('folder_retention', 'Unsaved change')">
 						<span aria-hidden="true">●</span><span class="hidden-visually">{{ t('folder_retention', '(unsaved)') }}</span>
 					</span>
@@ -53,7 +54,7 @@ import NcIconSvgWrapper from '@nextcloud/vue/components/NcIconSvgWrapper'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import RuleBadge from './RuleBadge.vue'
 import { DEFAULT_KEY, PERSONAL_KEY, effective, isDirty, nameOf, state, toggle } from '../store.js'
-import { sourceText } from '../format.js'
+import { accountIdLabel, sourceText } from '../format.js'
 import { t } from '../l10n.js'
 
 defineOptions({ name: 'TreeNode' })
@@ -74,9 +75,17 @@ const label = computed(() => {
 	if (isPersonalGroup.value) {
 		return t('folder_retention', 'Personal folders ({count})', { count: state.children[PERSONAL_KEY]?.length ?? 0 })
 	}
-	// personal root: show only the account – the name carries the (translated) prefix "Persönlich · "
-	return node.value?.isRoot && node.value.kind === 'home' ? (node.value.accountId ?? node.value.name) : node.value?.name
+	// personal root: "Personal · <display name>" from the server (account IDs of OIDC logins are long hex strings)
+	return node.value?.name
 })
+
+/** Account roots: the full name (also for touch: the details show it as well) and the account ID; folders their path */
+const tooltip = computed(() => node.value?.isRoot && node.value.accountId
+	? `${label.value}\n${accountIdLabel(node.value.accountId)}`
+	: node.value?.displayPath ?? label.value)
+
+/** Root of an account (personal or workspace): its name wraps */
+const isAccountRoot = computed(() => !!(node.value?.isRoot && node.value.accountId))
 
 const icon = computed(() => {
 	if (isDefault.value) {
@@ -131,66 +140,65 @@ function onToggle() {
 	list-style: none;
 }
 
+// Soothing register row: hairline above, flat; selection = accent tint + 2px inset edge
 .fr-row {
 	display: grid;
 	grid-template-columns: minmax(0, 1fr) 9em 13em;
 	align-items: center;
-	gap: 8px;
-	min-height: 40px;
-	padding-inline-end: 8px;
-	border-radius: var(--border-radius-large, 8px);
+	gap: var(--space-2);
+	min-height: var(--so-row);
+	padding-inline-end: var(--space-3);
+	border-top: 1px solid var(--border-soft);
+	transition: background var(--motion-fast) var(--ease-standard);
 
 	&:hover {
 		background: var(--color-background-hover);
 	}
 
 	.fr-node--selected > & {
-		background: var(--color-primary-element-light);
+		background: var(--so-accent-tint);
+		box-shadow: inset 2px 0 0 var(--accent);
 	}
 
 	&__main {
 		display: flex;
 		align-items: center;
-		gap: 4px;
+		gap: var(--space-1);
 		min-width: 0;
 		padding-inline-start: calc(var(--depth) * 20px);
 	}
 
 	&__source {
-		color: var(--color-text-maxcontrast);
-		font-size: 0.9em;
+		color: var(--muted);
+		font-size: var(--text-sm);
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
 	}
 }
 
-.fr-chevron {
+// the top level of the list already sits under the panel head's line
+.fr-tree__list > .fr-node:first-child > .fr-row {
+	border-top: 0;
+}
+
+// .so-reset-btn takes NC core's button look away; the row selector outranks its guard
+.fr-row .fr-chevron {
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
 	flex: 0 0 32px;
 	width: 32px;
 	height: 32px;
-	min-height: 32px;
-	margin: 0;
-	padding: 0;
-	border: none;
-	border-radius: 50%;
-	background: transparent;
-	cursor: pointer;
+	border-radius: var(--radius-sm);
+	color: var(--muted);
 
 	:deep(svg) {
-		transition: transform 0.15s ease;
+		transition: transform var(--motion-fast) var(--ease-standard);
 	}
 
 	&--open :deep(svg) {
 		transform: rotate(90deg);
-	}
-
-	&:hover,
-	&:focus-visible {
-		background: var(--color-background-dark);
 	}
 
 	&--none {
@@ -198,12 +206,17 @@ function onToggle() {
 	}
 }
 
-.fr-icon {
-	flex: 0 0 auto;
-	color: var(--color-primary-element);
+.fr-row button.fr-chevron:is(:hover, :focus-visible) {
+	background: var(--so-surface-sunk);
+	color: var(--fg);
 }
 
-.fr-name {
+.fr-icon {
+	flex: 0 0 auto;
+	color: var(--muted);
+}
+
+.fr-row .fr-name {
 	display: flex;
 	flex: 1 1 auto;
 	align-items: center;
@@ -211,15 +224,10 @@ function onToggle() {
 	min-width: 0;
 	max-width: 100%;
 	min-height: 32px;
-	margin: 0;
 	padding: 0 6px;
-	border: none;
-	border-radius: var(--border-radius, 4px);
-	background: transparent;
-	color: var(--color-main-text);
-	font-weight: normal;
+	border-radius: var(--radius-sm);
+	color: var(--fg);
 	text-align: start;
-	cursor: pointer;
 
 	&__text {
 		overflow: hidden;
@@ -227,18 +235,25 @@ function onToggle() {
 		white-space: nowrap;
 	}
 
+	// account names wrap instead of being cut (L2): "Personal · " and the shortened ID stay readable
+	&__text--wrap {
+		white-space: normal;
+		overflow-wrap: break-word;
+		padding-block: 4px;
+	}
+
 	&[aria-current='true'] {
-		font-weight: bold;
+		font-weight: 600;
 	}
 
 	&--static {
 		cursor: default;
-		color: var(--color-text-maxcontrast);
+		color: var(--muted);
 	}
 }
 
 .fr-dirty {
-	color: var(--color-warning-text, #a37200);
+	color: var(--so-warn-text);
 	font-size: 0.8em;
 }
 
@@ -249,10 +264,11 @@ function onToggle() {
 
 .fr-empty {
 	list-style: none;
-	padding-inline-start: calc(var(--depth) * 20px + 60px);
-	color: var(--color-text-maxcontrast);
-	font-style: italic;
 	min-height: 32px;
+	padding-inline-start: calc(var(--depth) * 20px + 60px);
+	border-top: 1px solid var(--border-soft);
+	color: var(--muted);
+	font-size: var(--text-sm);
 	line-height: 32px;
 }
 

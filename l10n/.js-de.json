@@ -50,7 +50,6 @@
 		"Period counts from": "Frist zählt ab",
 		"Upload to Nextcloud": "Ablage in Nextcloud",
 		"Last modification": "Letzte Änderung",
-		"Notify the owner one day before deletion": "Besitzer einen Tag vor der Löschung benachrichtigen",
 		"Not saved:": "Nicht gespeichert:",
 		"Show affected files": "Betroffene Dateien anzeigen",
 		"Discard": "Verwerfen",
@@ -70,6 +69,7 @@
 		"Subfolders continue to inherit from the default rule for personal folders ({period}).": "Unterordner erben weiter von der Standardregel für persönliche Ordner ({period}).",
 		"Subfolders continue to inherit from the default rule ({period}).": "Unterordner erben weiter von der Standardregel ({period}).",
 		"{count} of {total} subfolders adopt this rule.": "{count} von {total} Unterordnern übernehmen diese Regel.",
+		"Account ID: {id}": "Konto-ID: {id}",
 		"Account is treated as a workspace": "Konto wird als Arbeitsbereich behandelt",
 		"Account is treated as personal again": "Konto wird wieder als persönlich behandelt",
 		"Setting could not be saved": "Einstellung konnte nicht gespeichert werden",
@@ -169,7 +169,6 @@
 		"Files are deleted {period} after their last modification.": "Dateien werden {period} nach der letzten Änderung gelöscht.",
 		"Files are deleted {period} after upload to Nextcloud.": "Dateien werden {period} nach Ablage in Nextcloud gelöscht.",
 		"Files are never deleted automatically.": "Dateien werden nie automatisch gelöscht.",
-		"The owner is notified one day in advance.": "Der Besitzer wird einen Tag vorher benachrichtigt.",
 		"Own rule · this level only": "Eigene Regel · nur diese Ebene",
 		"Own rule · passed on": "Eigene Regel · vererbt",
 		"inherited from Personal folders": "geerbt von Persönliche Ordner",
@@ -321,6 +320,19 @@
 		"_in %n day_::_in %n days_": [
 			"in %n Tag",
 			"in %n Tagen"
+		],
+		"Notify the people who worked on the files one day before deletion": "Die Personen, die an den Dateien gearbeitet haben, einen Tag vor dem Löschen benachrichtigen",
+		"The people who worked on the files are notified one day before deletion.": "Die Personen, die an den Dateien gearbeitet haben, werden einen Tag vor dem Löschen benachrichtigt.",
+		"With a period of 1 day the people who worked on the files are notified on the first run, so files stay at least one day after that.": "Bei einer Frist von 1 Tag werden die Personen, die an den Dateien gearbeitet haben, schon beim ersten Lauf benachrichtigt, die Dateien bleiben danach noch mindestens einen Tag.",
+		"Notified": "Benachrichtigt",
+		"Would notify": "Würde benachrichtigen",
+		"_%n notified_::_%n notified_": [
+			"%n benachrichtigt",
+			"%n benachrichtigt"
+		],
+		"_%n would be notified_::_%n would be notified_": [
+			"%n würde benachrichtigt",
+			"%n würden benachrichtigt"
 		]
 	}
 }

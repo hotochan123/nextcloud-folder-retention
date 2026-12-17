@@ -138,11 +138,16 @@ export function effective(key, forChildren = false) {
 }
 
 export function nameOf(id) {
-	return state.nodes[id]?.name ?? state.saved[id]?.path?.split('/').pop() ?? `#${id}`
+	return state.nodes[id]?.name ?? (state.saved[id]?.displayPath ?? state.saved[id]?.path)?.split('/').pop() ?? `#${id}`
 }
 
 export function pathOf(id) {
 	return state.nodes[id]?.path ?? state.saved[id]?.path ?? `#${id}`
+}
+
+/** Path to show: personal areas carry the account's display name instead of its ID */
+export function shownPathOf(id) {
+	return state.nodes[id]?.displayPath ?? state.saved[id]?.displayPath ?? pathOf(id)
 }
 
 /**
@@ -163,6 +168,8 @@ function addNodes(nodes) {
 			parentId: n.parentId,
 			name: n.name,
 			path: n.path,
+			// the same path with the account's display name, for showing (path stays the stored form)
+			displayPath: n.displayPath ?? n.path,
 			kind: n.kind,
 			isRoot: n.isRoot,
 			accountId: n.accountId ?? null,
@@ -318,7 +325,7 @@ export async function save(key) {
 			// folderId is in the URL – in the body it would override the route parameter
 			const { folderId, ...body } = ruleFields(draft)
 			const { data } = await axios.put(url(`/rules/${id}`), body)
-			state.saved[key] = { ...data, path: isDefaultKey(key) ? null : pathOf(Number(key)) }
+			state.saved[key] = { ...data, path: isDefaultKey(key) ? null : pathOf(Number(key)), displayPath: isDefaultKey(key) ? null : shownPathOf(Number(key)) }
 		}
 		delete state.drafts[key]
 	} finally {

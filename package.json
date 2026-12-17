@@ -1,6 +1,6 @@
 {
 	"name": "folder_retention",
-	"version": "0.9.2",
+	"version": "0.10.1",
 	"private": true,
 	"type": "module",
 	"license": "AGPL-3.0-or-later",
@@ -9,8 +9,7 @@
 		"dev": "vite build --mode development --watch",
 		"test": "node --test \"src/**/*.test.js\"",
 		"l10n": "node build/l10n-build.js",
-		"l10n:check": "node build/l10n-check.js",
-		"package": "sh scripts/package.sh"
+		"l10n:check": "node build/l10n-check.js"
 	},
 	"browserslist": [
 		"extends @nextcloud/browserslist-config"

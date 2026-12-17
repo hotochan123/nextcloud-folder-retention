@@ -11,6 +11,8 @@
         "A retention run is already in progress: %s.": "Es läuft bereits ein Aufbewahrungslauf: %s.",
         "Account %s does not exist": "Konto %s existiert nicht",
         "Account %s may not delete the file (missing delete permission, e.g. group permissions or ACL)": "Konto %s darf die Datei nicht löschen (fehlendes Löschrecht, z. B. Gruppenrechte oder ACL)",
+        "Account ID": "Konto-ID",
+        "Account name": "Kontoname",
         "Account not found": "Konto nicht gefunden",
         "Area locked after a permanent deletion – lift the lock in the settings": "Bereich gesperrt nach endgültiger Löschung – Sperre in den Einstellungen aufheben",
         "Default rule": "Standardregel",
@@ -149,7 +151,23 @@
         "Deletion halted: limit of %d deletions per run reached – resume it in the settings": "Löschen angehalten: Grenze von %d Löschungen pro Lauf erreicht – in den Einstellungen fortsetzen",
         "would delete (superseded)": "würde löschen (überholt)",
         "Superseded": "Überholt",
-        "Invalid tag language": "Ungültige Sprache für Tags"
+        "Invalid tag language": "Ungültige Sprache für Tags",
+        "Nobody found to notify": "Niemand zum Benachrichtigen gefunden",
+        "Would notify: %s": "Würde benachrichtigen: %s",
+        "Notified: %s": "Benachrichtigt: %s",
+        "The Notifications app is disabled, nobody could be notified": "Die App „Benachrichtigungen“ ist deaktiviert, niemand konnte benachrichtigt werden",
+        "_%1$s and %n more_::_%1$s and %n more_": [
+            "%1$s und %n weitere",
+            "%1$s und %n weitere"
+        ],
+        "_%n file will be moved to the trash bin from %1$s_::_%n files will be moved to the trash bin from %1$s_": [
+            "%n Datei wird ab dem %1$s in den Papierkorb verschoben",
+            "%n Dateien werden ab dem %1$s in den Papierkorb verschoben"
+        ],
+        "%1$s (%2$s)": "%1$s (%2$s)",
+        "notified": "benachrichtigt",
+        "notices %d": "Benachrichtigungen %d",
+        "would notify": "würde benachrichtigen"
     },
     "pluralForm": "nplurals=2; plural=(n != 1);"
 }

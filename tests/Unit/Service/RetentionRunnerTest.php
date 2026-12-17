@@ -15,6 +15,7 @@ use OCA\FolderRetention\Model\RetentionRule;
 use OCA\FolderRetention\Model\RuleSet;
 use OCA\FolderRetention\Model\Scope;
 use OCA\FolderRetention\Service\ContentLanguage;
+use OCA\FolderRetention\Service\DeletionNotices;
 use OCA\FolderRetention\Service\Deleter;
 use OCA\FolderRetention\Service\Evaluator;
 use OCA\FolderRetention\Service\FileCacheReader;
@@ -122,10 +123,19 @@ class RetentionRunnerTest extends TestCase {
 	private array $touched = [];
 	/** @var list<list<int>> file IDs per LogMapper::supersede() call */
 	private array $supersededCalls = [];
+	/** replaces area B (e.g. by a personal area) */
+	private ?RetentionRoot $rootB = null;
+	/** the default rule notifies one day before deletion */
+	private bool $notify = false;
+	private DeletionNotices&MockObject $notices;
+	/** @var list<array{0: int, 1: bool}> file ID and simulate per notice handed to DeletionNotices and logged */
+	private array $noticed = [];
+	/** @var list<int> file IDs whose notice reaches nobody (sending failed) */
+	private array $noticeFails = [];
 
 	private function runner(bool $cli = true): RetentionRunner {
 		$rootA = new RetentionRoot(RetentionRoot::KIND_TEAM, 1, 100, '__groupfolders/1', 'A', ['alice']);
-		$rootB = new RetentionRoot(RetentionRoot::KIND_TEAM, 2, 200, '__groupfolders/2', 'B', ['bob']);
+		$rootB = $this->rootB ?? new RetentionRoot(RetentionRoot::KIND_TEAM, 2, 200, '__groupfolders/2', 'B', ['bob']);
 		$this->files = $this->files ?: [
 			1 => [new FileRow(11, 1, 100, '__groupfolders/1/a', 1, null, 1), new FileRow(12, 1, 100, '__groupfolders/1/b', 1, null, 1), new FileRow(13, 1, 100, '__groupfolders/1/c', 1, null, 1),
 				new FileRow(14, 1, 100, '__groupfolders/1/Unterordner', 1, null, 1, 0, true)],
@@ -160,7 +170,7 @@ class RetentionRunnerTest extends TestCase {
 		$rules = $this->createMock(RuleService::class);
 		$snapshots = 0;
 		$rules->method('snapshot')->willReturnCallback(function () use (&$snapshots) {
-			$initial = new RuleSet(new RetentionRule(1, null, $this->period ?? Period::of(1, PeriodUnit::Day), null), $this->folderRules);
+			$initial = new RuleSet(new RetentionRule(1, null, $this->period ?? Period::of(1, PeriodUnit::Day), null, notify: $this->notify), $this->folderRules);
 			return $snapshots++ > 0 && $this->freshRules !== null ? $this->freshRules : $initial;
 		});
 
@@ -313,8 +323,41 @@ class RetentionRunnerTest extends TestCase {
 		$language->method('l10n')->willReturn(FakeL10N::de());
 		$language->method('english')->willReturn(FakeL10N::en());
 
+		$this->logMapper->method('lastNoticed')->willReturnCallback(function (array $ids, string $mode) {
+			$out = [];
+			foreach ($this->logged as $e) {
+				$status = $mode === LogEntry::MODE_REAL ? LogEntry::STATUS_NOTIFIED : LogEntry::STATUS_WOULD_NOTIFY;
+				if (in_array($e->getFileId(), $ids, true) && $e->getMode() === $mode && $e->getStatus() === $status) {
+					$out[$e->getFileId()] = max($out[$e->getFileId()] ?? 0, $e->getDeletedAt());
+				}
+			}
+			return $out;
+		});
+
+		// notices: everybody found is notified (recipients: $this->noticeNames), sending works
+		$this->notices = $this->createMock(DeletionNotices::class);
+		$pending = [];
+		$this->notices->method('add')->willReturnCallback(function (RetentionRoot $root, $d, bool $simulate) use (&$pending) {
+			$pending[] = [$root, $d, $simulate];
+		});
+		$this->notices->method('hasPending')->willReturnCallback(function () use (&$pending) {
+			return $pending !== [];
+		});
+		$this->notices->method('flush')->willReturnCallback(function () use (&$pending) {
+			$out = [];
+			foreach ($pending as [$root, $d, $simulate]) {
+				if (!$simulate && in_array($d->file->fileId, $this->noticeFails, true)) {
+					continue;
+				}
+				$this->noticed[] = [$d->file->fileId, $simulate];
+				$out[] = [$root, $d, $simulate ? LogEntry::MODE_SIMULATION : LogEntry::MODE_REAL, ($simulate ? 'Würde benachrichtigen: ' : 'Benachrichtigt: ') . 'bob'];
+			}
+			$pending = [];
+			return $out;
+		});
+
 		$args = [$roots, $fileCache, new Evaluator(new RuleResolver()), $rules,
-			$this->settings, $this->deleter, $this->logMapper, $time, new NullLogger(), $this->tags, new RuleResolver(), $this->firstSeen, $random, FakeL10N::de(), $language];
+			$this->settings, $this->deleter, $this->logMapper, $time, new NullLogger(), $this->tags, new RuleResolver(), $this->firstSeen, $random, FakeL10N::de(), $language, $this->notices];
 		if (!$cli) {
 			// cron.php via web (AJAX/webcron)
 			return new class(...$args) extends RetentionRunner {
@@ -901,6 +944,22 @@ class RetentionRunnerTest extends TestCase {
 		$this->assertSame('0000000001:000000000100', $all['items'][array_search(11, array_column($all['items'], 'fileId'), true)]['root']);
 	}
 
+	/** AK9: upcoming items of a personal area show the account's display name, the stored path keeps the ID */
+	public function testPreviewItemsShowTheAccountName(): void {
+		$this->rootB = new RetentionRoot(RetentionRoot::KIND_HOME, 2, 200, '__groupfolders/2', 'Persönlich · b77c04d1aa99', ['b77c04d1aa99'], 'Persönlich · Bert');
+		$this->folderRules = [200 => new RetentionRule(5, 200, Period::of(1, PeriodUnit::Day), Scope::Inherit)];
+		$all = $this->runner()->preview(null, 7, 100, 10.0, all: true);
+		$items = array_values(array_filter($all['items'], fn ($i) => $i['fileId'] === 21));
+		$this->assertCount(1, $items);
+		$this->assertSame('Persönlich · b77c04d1aa99/a', $items[0]['path']);
+		$this->assertSame('Persönlich · Bert/a', $items[0]['displayPath']);
+		$this->assertSame('b77c04d1aa99', $items[0]['accountId']);
+		$this->assertSame('„Persönlich · Bert“', $items[0]['ruleSource']);
+		$team = array_values(array_filter($all['items'], fn ($i) => $i['fileId'] === 11))[0];
+		$this->assertNull($team['accountId']);
+		$this->assertSame($team['path'], $team['displayPath']);
+	}
+
 	public function testPreviewLimitKeepsTheEarliestDueNotTheFirstFound(): void {
 		$this->files = [
 			1 => [new FileRow(11, 1, 100, '__groupfolders/1/a', 1, null, 300), new FileRow(12, 1, 100, '__groupfolders/1/b', 1, null, 100),
@@ -954,7 +1013,7 @@ class RetentionRunnerTest extends TestCase {
 
 	public function testLostTrashEntryFoundAtRunEndIsCorrectedBeforeRelease(): void {
 		$this->simulation = false;
-		$rootB = new RetentionRoot(RetentionRoot::KIND_TEAM, 2, 200, '__groupfolders/2', 'B', ['bob']);
+		$rootB = $this->rootB ?? new RetentionRoot(RetentionRoot::KIND_TEAM, 2, 200, '__groupfolders/2', 'B', ['bob']);
 		$order = [];
 		$runner = $this->runner();
 		$this->deleter->expects($this->once())->method('verifyRecentTrash')->willReturnCallback(function () use (&$order, $rootB) {
@@ -1170,6 +1229,119 @@ class RetentionRunnerTest extends TestCase {
 		$this->runner()->runFull(false, null);
 		$this->assertCount(6, $this->deletedIds);
 		$this->assertNull($this->halt);
+	}
+
+	/** @return list<LogEntry> */
+	private function notices(?string $mode = null): array {
+		return array_values(array_filter($this->logged, fn (LogEntry $e) => in_array($e->getStatus(), [LogEntry::STATUS_NOTIFIED, LogEntry::STATUS_WOULD_NOTIFY], true) && ($mode === null || $e->getMode() === $mode)));
+	}
+
+	/** Move every notice of the log back in time, as if it had been sent $seconds earlier */
+	private function ageNotices(int $seconds): void {
+		foreach ($this->notices() as $e) {
+			$e->setDeletedAt($e->getDeletedAt() - $seconds);
+		}
+	}
+
+	public function testNotifyRuleNoticesFirstAndDeletesNothingInTheSameRun(): void {
+		$this->simulation = false;
+		$this->notify = true;
+		$stats = $this->runner()->runFull(false, null);
+
+		$this->assertSame([], $this->deletedIds, 'long overdue, but nobody was told yet');
+		$this->assertSame(6, $stats->notified);
+		$this->assertCount(6, $this->notices(LogEntry::MODE_REAL));
+		$this->assertSame('Benachrichtigt: bob', $this->notices()[0]->getMessage());
+		$this->assertSame(LogEntry::STATUS_NOTIFIED, $this->notices()[0]->getStatus());
+		$this->assertSame(self::NOW, $this->notices()[0]->getDeletedAt());
+	}
+
+	public function testNoticedFileStaysForADayThenGoes(): void {
+		$this->simulation = false;
+		$this->notify = true;
+		$this->runner()->runFull(false, null);
+
+		// a second run right after: nothing deleted, nobody noticed twice
+		$stats = $this->runner()->runFull(false, null);
+		$this->assertSame([], $this->deletedIds);
+		$this->assertSame(0, $stats->notified);
+		$this->assertCount(6, $this->notices());
+
+		// 23 h 59 min later: still not
+		$this->ageNotices(86400 - 60);
+		$this->runner()->runFull(false, null);
+		$this->assertSame([], $this->deletedIds);
+
+		// a full day after the notice: deleted
+		$this->ageNotices(60);
+		$this->runner()->runFull(false, null);
+		$this->assertSame([11, 12, 13, 21, 22, 23], $this->deletedIds);
+		$this->assertCount(6, $this->notices(), 'no new notice before deleting');
+	}
+
+	public function testWithoutNotifyNothingChanges(): void {
+		$this->simulation = false;
+		$stats = $this->runner()->runFull(false, null);
+		$this->assertCount(6, $this->deletedIds);
+		$this->assertSame(0, $stats->notified);
+		$this->assertSame([], $this->noticed);
+	}
+
+	public function testSimulationNotifiesNobodyAndItsNoticeNeverCountsForARealRun(): void {
+		$this->notify = true;
+		$this->runner()->runFull(false, null);
+		$this->assertSame([[11, true], [12, true], [13, true], [21, true], [22, true], [23, true]], $this->noticed);
+		$this->assertCount(6, $this->notices(LogEntry::MODE_SIMULATION));
+		$this->assertSame('Würde benachrichtigen: bob', $this->notices()[0]->getMessage());
+		$this->assertSame(LogEntry::STATUS_WOULD_NOTIFY, $this->notices()[0]->getStatus(), 'counted apart from real notices');
+
+		// a day later the simulation would delete ("would delete")
+		$this->ageNotices(86400);
+		$stats = $this->runner()->runFull(false, null);
+		$this->assertSame(6, $stats->simulated);
+
+		// simulation switched off: the real run notices for real first, deletes nothing
+		$this->simulation = false;
+		$stats = $this->runner()->runFull(false, null);
+		$this->assertSame([], $this->deletedIds);
+		$this->assertSame(6, $stats->notified);
+		$this->assertCount(6, $this->notices(LogEntry::MODE_REAL));
+	}
+
+	public function testFileWhoseNoticeReachedNobodyIsNotDeleted(): void {
+		$this->simulation = false;
+		$this->notify = true;
+		$this->noticeFails = [11];
+		$this->runner()->runFull(false, null);
+		$this->assertCount(5, $this->notices(), 'no entry for file 11');
+
+		$this->ageNotices(86400);
+		$this->runner()->runFull(false, null);
+		$this->assertSame([12, 13, 21, 22, 23], $this->deletedIds, '11 was never noticed');
+	}
+
+	public function testDryRunNeitherNoticesNorDeletes(): void {
+		$this->simulation = false;
+		$this->notify = true;
+		$stats = $this->runner()->runFull(true, null);
+		$this->assertSame(0, $stats->notified);
+		$this->assertSame([], $this->noticed);
+		$this->assertSame([], $this->logged);
+	}
+
+	public function testPreviewShowsTheDateAfterTheNotice(): void {
+		$this->simulation = false;
+		$this->notify = true;
+		// not noticed yet: a day from now
+		$items = $this->runner()->preview(null, 30, 10, 10.0, false, true)['items'];
+		$this->assertSame(self::NOW + 86400, $items[0]['expiresAt']);
+		$this->assertFalse($items[0]['overdue']);
+
+		// noticed 3 hours ago: a day after the notice
+		$this->runner()->runFull(false, null);
+		$this->ageNotices(3 * 3600);
+		$items = $this->runner()->preview(null, 30, 10, 10.0, false, true)['items'];
+		$this->assertSame(self::NOW - 3 * 3600 + 86400, $items[0]['expiresAt']);
 	}
 
 	private function logEntryFor(int $fileId): ?LogEntry {

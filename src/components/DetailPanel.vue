@@ -1,5 +1,5 @@
 <template>
-	<section class="fr-detail" aria-labelledby="fr-detail-title">
+	<section class="fr-detail so-panel" aria-labelledby="fr-detail-title">
 		<header class="fr-detail__head">
 			<h3 id="fr-detail-title">
 				{{ title }}
@@ -7,19 +7,34 @@
 			<p class="fr-detail__path">
 				{{ subtitle }}
 			</p>
+			<!-- the account ID for tickets and support: selectable, also on touch where tooltips do not exist -->
+			<p v-if="node?.isRoot && node.accountId" class="fr-detail__account-id">
+				{{ accountIdLabel(node.accountId) }}
+			</p>
 		</header>
 
-		<div class="fr-effect" :class="`fr-effect--${tone}`" role="status">
-			<RuleBadge :eff="eff" />
-			<p>
-				{{ effectText(eff) }}
-				<template v-if="!eff.isOwn">
-					<br><span class="fr-muted">{{ inheritedFrom(eff) }}</span>
-				</template>
-				<template v-else-if="own?.scope === 'here' && hasChildren">
-					<br><strong>{{ t('folder_retention', 'This level only:') }}</strong> {{ t('folder_retention', 'This rule does not apply to files in subfolders.') }}
-				</template>
-			</p>
+		<!-- Soothing notice: full frame and quiet tint, the state in glyph + chip + words – no coloured edge -->
+		<div class="fr-effect so-notice" :class="[`fr-effect--${tone}`, { 'so-notice--warn': tone === 'delete' }]" role="status">
+			<svg v-if="tone === 'delete'"
+				class="so-glyph"
+				viewBox="0 0 24 24"
+				aria-hidden="true"><path d="M12 3 2 20h20L12 3z" /><path d="M12 10v4M12 17v.01" /></svg>
+			<svg v-else
+				class="so-glyph"
+				viewBox="0 0 24 24"
+				aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 11v6M12 7.5v.01" /></svg>
+			<div class="fr-effect__body">
+				<RuleBadge :eff="eff" />
+				<p>
+					{{ effectText(eff) }}
+					<template v-if="!eff.isOwn">
+						<br><span class="fr-muted">{{ inheritedFrom(eff) }}</span>
+					</template>
+					<template v-else-if="own?.scope === 'here' && hasChildren">
+						<br><strong>{{ t('folder_retention', 'This level only:') }}</strong> {{ t('folder_retention', 'This rule does not apply to files in subfolders.') }}
+					</template>
+				</p>
+			</div>
 		</div>
 
 		<!-- Account: personal or workspace -->
@@ -33,7 +48,7 @@
 			</NcCheckboxRadioSwitch>
 			<p class="fr-muted">
 				<template v-if="node.kind === 'workspace'">
-					{{ t('folder_retention', 'The files of this account (account “{account}”) count as shared storage: the default rule applies unless a folder rule takes effect. Deleted files end up in the trash of this account.', { account: node.accountId }) }}
+					{{ t('folder_retention', 'The files of this account (account “{account}”) count as shared storage: the default rule applies unless a folder rule takes effect. Deleted files end up in the trash of this account.', { account: node.name }) }}
 				</template>
 				<template v-else>
 					{{ t('folder_retention', 'For functional accounts whose folders are shared with groups. Their files are then governed by the default rule like team folders instead of being treated as personal files.') }}
@@ -44,7 +59,7 @@
 		<!-- Rule for this folder -->
 		<fieldset class="fr-group">
 			<legend>{{ ruleLegend }}</legend>
-			<div class="fr-toggles" role="group" :aria-label="ruleLegend">
+			<div class="fr-toggles fr-toggles--grid so-seg so-seg--grid" role="group" :aria-label="ruleLegend">
 				<button v-for="p in presets"
 					:key="p.id"
 					type="button"
@@ -59,6 +74,7 @@
 				<label :for="`fr-custom-value`">{{ t('folder_retention', 'Custom period') }}</label>
 				<input id="fr-custom-value"
 					v-model.number="customValue"
+					class="so-num"
 					type="number"
 					min="1"
 					max="3650"
@@ -87,7 +103,7 @@
 		<!-- Applies to -->
 		<fieldset v-if="own && !isDefault && hasChildren" class="fr-group">
 			<legend>{{ t('folder_retention', 'Applies to') }}</legend>
-			<div class="fr-toggles" role="group" :aria-label="t('folder_retention', 'Applies to')">
+			<div class="fr-toggles so-seg" role="group" :aria-label="t('folder_retention', 'Applies to')">
 				<button type="button"
 					class="fr-toggle"
 					:aria-pressed="own.scope === 'inherit' ? 'true' : 'false'"
@@ -111,7 +127,7 @@
 			<h4>{{ t('folder_retention', 'Deviating rules below') }}</h4>
 			<ul>
 				<li v-for="o in overrides" :key="o.key">
-					<button type="button" class="fr-link" @click="select(o.key)">
+					<button type="button" class="fr-link so-reset-btn" @click="select(o.key)">
 						<!-- Prefer breaking after "/", not in the middle of a folder name -->
 						<!-- one line: line breaks in the template would be rendered as spaces -->
 						<template v-for="(part, i) in o.path.split('/')" :key="i">{{ i > 0 ? '/' : '' }}<wbr v-if="i > 0">{{ part }}</template>
@@ -125,7 +141,7 @@
 		<!-- Period counts from -->
 		<fieldset v-if="own && !neverOwn" class="fr-group">
 			<legend>{{ t('folder_retention', 'Period counts from') }}</legend>
-			<div class="fr-toggles" role="group" :aria-label="t('folder_retention', 'Period counts from')">
+			<div class="fr-toggles so-seg" role="group" :aria-label="t('folder_retention', 'Period counts from')">
 				<button type="button"
 					class="fr-toggle"
 					:aria-pressed="own.basis !== 'modified' ? 'true' : 'false'"
@@ -141,11 +157,13 @@
 			</div>
 		</fieldset>
 
-		<NcCheckboxRadioSwitch v-if="own && !neverOwn"
-			:model-value="!!own.notify"
-			@update:model-value="patch({ notify: $event })">
-			{{ t('folder_retention', 'Notify the owner one day before deletion') }}
-		</NcCheckboxRadioSwitch>
+		<!-- with 1 day the rule description above says that files stay a day after the notice -->
+		<div v-if="own && !neverOwn" class="fr-notify">
+			<NcCheckboxRadioSwitch :model-value="!!own.notify"
+				@update:model-value="patch({ notify: $event })">
+				{{ t('folder_retention', 'Notify the people who worked on the files one day before deletion') }}
+			</NcCheckboxRadioSwitch>
+		</div>
 
 		<NcNoteCard v-if="saveError" type="error" class="fr-save-error">
 			<strong>{{ t('folder_retention', 'Not saved:') }}</strong> {{ saveError }}
@@ -187,9 +205,9 @@ import RuleBadge from './RuleBadge.vue'
 import PreviewDialog from './PreviewDialog.vue'
 import {
 	PERSONAL_KEY, currentRule, isDefaultKey, descendantIds, discard, effective, isDirty, loadSubtree,
-	isPersonalPath, nameOf, pathOf, save, setDraft, setWorkspace, state,
+	isPersonalPath, nameOf, pathOf, save, setDraft, setWorkspace, shownPathOf, state,
 } from '../store.js'
-import { effectText, isNever, periodLabel } from '../format.js'
+import { accountIdLabel, effectText, isNever, periodLabel } from '../format.js'
 import { locale, t } from '../l10n.js'
 
 const PRESETS = [
@@ -234,7 +252,7 @@ const subtitle = computed(() => {
 	if (isDefault.value) {
 		return t('folder_retention', 'Applies to all files in team folders and workspaces that are not covered by a folder rule')
 	}
-	return node.value?.path ?? ''
+	return node.value?.displayPath ?? node.value?.path ?? ''
 })
 
 const tone = computed(() => isNever(eff.value.rule) ? 'keep' : 'delete')
@@ -361,7 +379,7 @@ const overrides = computed(() => {
 		.filter(id => currentRule(id))
 		.map(id => ({
 			key: id,
-			path: pathOf(id),
+			path: shownPathOf(id),
 			scope: currentRule(id).scope,
 			dirty: isDirty(id),
 			eff: { rule: currentRule(id), isOwn: true, isDefault: false },
@@ -411,69 +429,68 @@ async function onSave() {
 </script>
 
 <style scoped lang="scss">
+// Soothing register (.so-panel frame); the body keeps its own rhythm
 .fr-detail {
 	display: flex;
 	flex-direction: column;
-	gap: 16px;
-	padding: 16px;
-	border: 1px solid var(--color-border);
-	border-radius: var(--border-radius-large, 8px);
-	background: var(--color-main-background);
+	gap: var(--space-4);
+	padding: var(--space-4);
+	color: var(--fg);
 
 	h3 {
 		margin: 0;
-		font-size: 1.3em;
-		font-weight: bold;
+		font-size: var(--text-lg);
+		font-weight: 600;
 		overflow-wrap: anywhere;
 	}
 
 	h4 {
-		margin: 0 0 4px;
-		font-weight: bold;
+		margin: 0 0 var(--space-1);
+		font-size: var(--text-sm);
+		font-weight: 600;
+	}
+
+	&__account-id {
+		margin: 2px 0 0;
+		color: var(--color-text-maxcontrast);
+		font-size: 0.9em;
+		overflow-wrap: anywhere;
+		user-select: text;
+		cursor: text;
 	}
 
 	&__path {
 		margin: 2px 0 0;
-		color: var(--color-text-maxcontrast);
+		color: var(--muted);
+		font-size: var(--text-sm);
 		overflow-wrap: anywhere;
 	}
 }
 
 .fr-effect {
-	display: flex;
-	align-items: flex-start;
-	gap: 12px;
-	padding: 12px;
-	border-radius: var(--border-radius-large, 8px);
-	border-inline-start: 4px solid;
+	font-size: var(--text-base);
+
+	&__body {
+		display: grid;
+		justify-items: start;
+		gap: var(--space-2);
+		min-width: 0;
+	}
 
 	p {
-		margin: 0;
-	}
-
-	&--delete {
-		border-color: var(--fr-delete);
-		background: rgba(168, 67, 0, 0.08);
-	}
-
-	&--keep {
-		border-color: var(--fr-keep-border);
-		background: rgba(47, 99, 184, 0.08);
-	}
-
-	&--off {
-		border-color: var(--color-border-dark);
-		background: var(--color-background-dark);
+		// NC settings grey every .section p; the notice sets its own text colour
+		color: inherit;
+		overflow-wrap: anywhere;
 	}
 }
 
 .fr-account {
-	padding-bottom: 12px;
-	border-bottom: 1px solid var(--color-border);
+	padding-bottom: var(--space-3);
+	border-bottom: 1px solid var(--border-soft);
 
 	p {
-		margin: 4px 0 0;
-		font-size: 0.9em;
+		margin: var(--space-1) 0 0;
+		font-size: var(--text-sm);
 	}
 }
 
@@ -484,41 +501,8 @@ async function onSave() {
 
 	legend {
 		margin-bottom: 6px;
-		font-weight: bold;
-	}
-}
-
-.fr-toggles {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 6px;
-}
-
-.fr-toggle {
-	min-height: 34px;
-	margin: 0;
-	padding: 4px 12px;
-	border: 2px solid var(--color-border-dark);
-	border-radius: var(--border-radius-element, 8px);
-	background: var(--color-main-background);
-	color: var(--color-main-text);
-	font-weight: normal;
-	cursor: pointer;
-
-	&:hover {
-		border-color: var(--color-primary-element);
-	}
-
-	&:focus-visible {
-		outline: 2px solid var(--color-main-text);
-		outline-offset: 2px;
-	}
-
-	&[aria-pressed='true'] {
-		border-color: var(--color-primary-element);
-		background: var(--color-primary-element);
-		color: var(--color-primary-element-text);
-		font-weight: bold;
+		font-size: var(--text-sm);
+		font-weight: 600;
 	}
 }
 
@@ -526,8 +510,12 @@ async function onSave() {
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
-	gap: 8px;
+	gap: var(--space-2);
 	margin-top: 10px;
+
+	label {
+		font-size: var(--text-sm);
+	}
 
 	input {
 		width: 6em;
@@ -541,63 +529,67 @@ async function onSave() {
 
 .fr-impact {
 	margin: 0;
-	padding: 8px 12px;
-	border-radius: var(--border-radius, 4px);
-	background: var(--color-background-dark);
+	padding: var(--space-2) var(--space-3);
+	border: 1px solid var(--border);
+	border-radius: var(--radius-md);
+	background: var(--surface-warm);
+	font-size: var(--text-sm);
 }
 
+// exceptions as hairline rows, like a register
 .fr-overrides ul {
 	display: flex;
 	flex-direction: column;
-	gap: 4px;
 	margin: 0;
 	padding: 0;
 	list-style: none;
+	border-top: 1px solid var(--border-soft);
 
 	li {
 		display: grid;
 		grid-template-columns: minmax(0, 1fr) auto;
 		align-items: center;
-		gap: 2px 8px;
+		gap: 2px var(--space-2);
+		padding: var(--space-1) 0;
+		border-bottom: 1px solid var(--border-soft);
 	}
 
 	.fr-muted:not(:empty) {
 		grid-column: 1 / -1;
-		font-size: 0.85em;
+		font-size: var(--text-sm);
 	}
 }
 
-.fr-link {
-	margin: 0;
+// .so-reset-btn takes NC core's button look away; the list selector outranks its guard
+.fr-overrides .fr-link {
 	padding: 2px 4px;
-	border: none;
-	background: transparent;
-	color: var(--color-main-text);
-	font-weight: normal;
+	color: var(--fg);
 	text-align: start;
 	text-decoration: underline;
-	cursor: pointer;
 	overflow-wrap: break-word;
-}
-
-.fr-save-error {
-	margin: 0 !important;
 }
 
 .fr-actions {
 	display: flex;
 	flex-wrap: wrap;
 	justify-content: flex-end;
-	gap: 8px;
-	padding-top: 8px;
-	border-top: 1px solid var(--color-border);
+	gap: var(--space-2);
+	margin: 0 calc(-1 * var(--space-4)) calc(-1 * var(--space-4));
+	padding: var(--space-2) var(--space-4);
+	border-top: 1px solid var(--border);
+	background: var(--surface-warm);
+}
+
+// NcNoteCard brings its own outer margin; the panel gap does the spacing
+.fr-detail .fr-save-error {
+	margin: 0;
 }
 
 .fr-muted {
-	color: var(--color-text-maxcontrast);
+	color: var(--muted);
 }
 
 .fr-error {
-	color: var(--color-error-text, #c00);
+	color: var(--so-danger-text);
 }
 </style>

@@ -7,6 +7,43 @@ All notable changes to Folder Retention are documented here. The format follows
 Release notes on the Nextcloud App Store are taken from the topmost sections of
 this file, so every published version needs an entry here.
 
+## [Unreleased]
+
+## [0.10.1] - 2026-12-17
+
+### Added
+- Notice before deletion: a rule can notify the people who worked on its files
+  one day before deletion, also in work-space accounts and Team folders.
+  Recipients are the file's creator and editors who can still see it, else the
+  owner of a personal folder. Each person gets at most one Nextcloud
+  notification a day (email per their own settings), naming up to five files
+  with their folder. A file under such a rule is deleted at the earliest one day
+  after its notice; the preview, Upcoming and the Files app show that date. The
+  log names who was notified; simulation mode notifies nobody and logs who would
+  have been.
+- Accounts are shown by their display name instead of their account ID in the
+  folder tree, the details, Upcoming, the preview, the locked areas and the log
+  (helpful with OIDC logins such as Microsoft Entra ID). The ID stays available
+  as a tooltip and in a selectable line; the CSV export of the log gains the
+  columns "Account name" and "Account ID".
+
+### Changed
+- Admin page in a calmer design: framed lists with hairline rows, rule and
+  status chips that carry a shape as well as a word, figures in a monospaced
+  font. All colours come from the Nextcloud theme (instance colour, dark and
+  high-contrast themes). No change to rules, deletions or the API.
+
+### Fixed
+- Admin page on phones and narrow windows: the file names in **Upcoming** and
+  **Log** could not be read; the tables now scroll sideways instead.
+- The rule option "Notify the owner one day before deletion" promised a warning
+  the app never sent. It now sends one; rules saved with the option keep it and
+  start notifying, so their files are deleted at the earliest one day after the
+  notice.
+- Files app: file names stay readable when the list is narrow, for example with
+  the sidebar open on a laptop. The retention tag and then the deletion date
+  give way to the name (full date in the tooltip and the Deletion tab).
+
 ## [0.9.2] - 2026-11-03
 
 ### Fixed

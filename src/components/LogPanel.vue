@@ -5,13 +5,13 @@
 			{{ t('folder_retention', 'Deletions') }}
 		</h2>
 		<!-- upcoming = live from the current rules, log = what the runs did -->
-		<div class="fr-tabs" role="tablist" :aria-label="t('folder_retention', 'Deletions')">
+		<div class="fr-tabs so-tabs" role="tablist" :aria-label="t('folder_retention', 'Deletions')">
 			<button v-for="tb in TABS"
 				:id="`fr-tab-${tb.key}`"
 				:key="tb.key"
 				type="button"
 				role="tab"
-				class="fr-tabs__tab"
+				class="fr-tabs__tab so-reset-btn"
 				:class="{ 'fr-tabs__tab--active': tab === tb.key }"
 				:aria-selected="tab === tb.key ? 'true' : 'false'"
 				:aria-controls="`fr-tabpanel-${tb.key}`"
@@ -52,6 +52,12 @@
 					</option>
 					<option value="superseded">
 						{{ t('folder_retention', 'Superseded') }}
+					</option>
+					<option value="notified">
+						{{ t('folder_retention', 'Notified') }}
+					</option>
+					<option value="would_notify">
+						{{ t('folder_retention', 'Would notify') }}
 					</option>
 					<option value="skipped">
 						{{ t('folder_retention', 'Skipped') }}
@@ -144,7 +150,7 @@
 								<summary class="fr-group">
 									<NcIconSvgWrapper class="fr-chevron" :path="mdiChevronRight" :size="20" />
 									<NcIconSvgWrapper class="fr-folder__icon" :path="mdiFolderOutline" :size="20" />
-									<span class="fr-group__name fr-path">{{ f.folder || t('folder_retention', 'No folder') }}</span>
+									<span class="fr-group__name fr-path" :title="f.accountId ? accountIdLabel(f.accountId) : undefined">{{ (f.displayFolder ?? f.folder) || t('folder_retention', 'No folder') }}</span>
 									<span class="fr-chips">
 										<StatusChip v-for="c in countChips(f.counts)" :key="c.key" :tone="c.tone" :label="c.label" />
 									</span>
@@ -180,7 +186,7 @@ import LogFileTable from './LogFileTable.vue'
 import StatusChip from './StatusChip.vue'
 import UpcomingPanel from './UpcomingPanel.vue'
 import { downloadLog, fetchLog, fetchLogDays, fetchLogFolders } from '../store.js'
-import { countChips, formatDay } from '../format.js'
+import { accountIdLabel, countChips, formatDay } from '../format.js'
 import { t } from '../l10n.js'
 
 const TABS = [
@@ -409,50 +415,46 @@ onMounted(() => {
 <style scoped lang="scss">
 .fr-log {
 	max-width: 1500px;
+	color: var(--fg);
 
 	h2 {
 		margin-top: 0;
-		font-size: 1.3em;
-		font-weight: bold;
+		font-size: var(--text-xl);
+		font-weight: 600;
 	}
 
 	&__intro {
-		margin-bottom: 12px;
-		color: var(--color-text-maxcontrast);
+		margin-bottom: var(--space-3);
+		color: var(--muted);
 	}
 }
 
-.fr-tabs {
-	display: flex;
-	gap: 4px;
-	margin-bottom: 12px;
-	border-bottom: 1px solid var(--color-border);
+/*
+ * Soothing text tabs: the active tab gets a 2px --fg underline (no accent). The buttons carry .so-reset-btn
+ * against NC core's button look; .fr-log raises these rules above its guard – no !important.
+ */
+.fr-log .so-tabs {
+	margin-bottom: var(--space-3);
+}
 
-	&__tab {
-		margin: 0 0 -1px;
-		padding: 8px 14px;
-		border: none !important;
-		border-bottom: 3px solid transparent !important;
-		border-radius: 0 !important;
-		background: transparent !important;
-		color: var(--color-text-maxcontrast);
-		font-weight: normal;
-		cursor: pointer;
+.fr-log .so-tabs > button.so-reset-btn {
+	min-height: 40px;
+	margin: 0 0 -1px;
+	padding: var(--space-2) 0;
+	border-bottom: 2px solid transparent;
+	color: var(--muted);
+	font-size: var(--text-base);
+	white-space: nowrap;
+	cursor: pointer;
 
-		&:hover {
-			color: var(--color-main-text);
-		}
+	&:hover {
+		color: var(--fg);
+	}
 
-		&:focus-visible {
-			outline: 2px solid var(--color-main-text);
-			outline-offset: -2px;
-		}
-
-		&--active {
-			border-bottom-color: var(--color-primary-element) !important;
-			color: var(--color-main-text);
-			font-weight: bold;
-		}
+	&[aria-selected='true'] {
+		border-bottom-color: var(--fg);
+		color: var(--fg);
+		font-weight: 600;
 	}
 }
 
@@ -460,8 +462,8 @@ onMounted(() => {
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
-	gap: 8px;
-	margin-bottom: 8px;
+	gap: var(--space-2);
+	margin-bottom: var(--space-2);
 
 	input,
 	select {
@@ -476,7 +478,7 @@ onMounted(() => {
 
 .fr-log__actions {
 	display: flex;
-	gap: 4px;
+	gap: var(--space-1);
 	margin-inline-start: auto;
 }
 
@@ -484,11 +486,11 @@ onMounted(() => {
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
-	gap: 8px;
-	margin-bottom: 8px;
+	gap: var(--space-2);
+	margin-bottom: var(--space-2);
 
 	label {
-		color: var(--color-text-maxcontrast);
+		color: var(--muted);
 	}
 
 	input {
@@ -497,29 +499,48 @@ onMounted(() => {
 }
 
 .fr-log__count {
-	margin: 8px 0;
-	color: var(--color-text-maxcontrast);
+	margin: var(--space-2) 0;
+	color: var(--muted);
 }
 
 .fr-log__more {
-	margin-top: 8px;
+	margin-top: var(--space-2);
 }
 
-.fr-day {
-	border-bottom: 1px solid var(--color-border);
+// days as a register: framed, hairline rows
+.fr-log__days {
+	border: 1px solid var(--border);
+	border-radius: var(--radius-md);
+	overflow: hidden;
+}
+
+.fr-day + .fr-day {
+	border-top: 1px solid var(--border);
+}
+
+.fr-day > summary {
+	background: var(--surface-warm);
+}
+
+.fr-day[open] > summary {
+	border-bottom: 1px solid var(--border-soft);
 }
 
 .fr-day__body {
-	padding: 0 0 8px 28px;
+	padding: 0 var(--space-2) var(--space-2) 28px;
+}
+
+.fr-folder + .fr-folder {
+	border-top: 1px solid var(--border-soft);
 }
 
 .fr-group {
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
-	gap: 4px 8px;
-	padding: 6px 4px;
-	border-radius: var(--border-radius-element, 8px);
+	gap: var(--space-1) var(--space-2);
+	min-height: var(--so-row);
+	padding: var(--space-1) var(--space-2);
 	cursor: pointer;
 	list-style: none;
 
@@ -532,17 +553,18 @@ onMounted(() => {
 	}
 
 	&:focus-visible {
-		outline: 2px solid var(--color-main-text);
-		outline-offset: -2px;
+		outline: none;
+		box-shadow: inset 0 0 0 2px var(--accent);
 	}
 
 	&--day .fr-group__name {
-		font-weight: bold;
+		font-weight: 600;
 	}
 }
 
 .fr-chevron {
-	transition: transform 0.1s ease;
+	color: var(--muted);
+	transition: transform var(--motion-fast) var(--ease-standard);
 }
 
 details[open] > summary .fr-chevron {
@@ -550,24 +572,25 @@ details[open] > summary .fr-chevron {
 }
 
 .fr-folder__icon {
-	color: var(--color-text-maxcontrast);
+	color: var(--muted);
 }
 
 // heading above the superseded groups of a day
 .fr-superseded {
-	margin: 12px 0 4px;
-	padding-top: 8px;
-	border-top: 1px dashed var(--color-border-maxcontrast);
-	color: var(--color-text-maxcontrast);
+	margin: var(--space-3) 0 var(--space-1);
+	padding-top: var(--space-2);
+	border-top: 1px dashed var(--so-rule);
+	color: var(--muted);
+	font-size: var(--text-sm);
 
 	strong {
-		margin-inline-end: 4px;
-		color: var(--color-main-text);
+		margin-inline-end: var(--space-1);
+		color: var(--fg);
 	}
 }
 
 .fr-folder--superseded > summary .fr-group__name {
-	color: var(--color-text-maxcontrast);
+	color: var(--muted);
 }
 
 .fr-path {
@@ -577,14 +600,10 @@ details[open] > summary .fr-chevron {
 .fr-chips {
 	display: inline-flex;
 	flex-wrap: wrap;
-	gap: 4px;
-
-	.fr-status {
-		white-space: nowrap;
-	}
+	gap: var(--space-1);
 }
 
 .fr-muted {
-	color: var(--color-text-maxcontrast);
+	color: var(--muted);
 }
 </style>

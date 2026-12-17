@@ -281,6 +281,27 @@ class TagService {
 		return count($unused);
 	}
 
+	/**
+	 * Names of the tags this app created, as they stand in oc_systemtag (a tag may carry a
+	 * fallback name such as "… (folder rule)"). Read only: neither prunes nor saves the registry.
+	 * The Files app hides these tags in a narrow file list (src/filesRoom.js).
+	 *
+	 * @return list<string>
+	 */
+	public function managedTagNames(): array {
+		$raw = json_decode($this->appConfig->getValueString(Application::APP_ID, self::REGISTRY, '{}'), true);
+		$ids = is_array($raw) ? array_values(array_unique(array_map('intval', $raw))) : [];
+		if ($ids === []) {
+			return [];
+		}
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('name')->from(self::TAG_TABLE)
+			->where($qb->expr()->in('id', $qb->createNamedParameter($ids, IQueryBuilder::PARAM_INT_ARRAY)));
+		$names = array_map('strval', $qb->executeQuery()->fetchAll(\PDO::FETCH_COLUMN));
+		sort($names);
+		return $names;
+	}
+
 	/** @return array<string, int> tag name → ID, only tags that still exist */
 	private function registry(): array {
 		if ($this->registry !== null) {

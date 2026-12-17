@@ -52,6 +52,7 @@ class RetentionRunner {
 		private IL10N $l,
 		/** fixed language of stored texts (log, lock reasons) */
 		private ContentLanguage $language,
+		private DeletionNotices $notices,
 	) {
 	}
 
@@ -290,6 +291,7 @@ class RetentionRunner {
 			$this->logger->error('folder_retention: trash bin verification at the end of the run failed', ['exception' => $e]);
 		}
 		$this->flushSuperseded();
+		$this->flushNotices();
 		$this->deleter->releaseContext();
 		if ($this->leaseToken !== null) {
 			try {
@@ -444,6 +446,9 @@ class RetentionRunner {
 			$items[] = [
 				'fileId' => $d->file->fileId,
 				'path' => $root->displayPath($d->file->path),
+				'displayPath' => $root->shownPath($d->file->path),
+				// owner of a personal area (tooltip with the account ID)
+				'accountId' => $root->isHome() ? ($root->userIds[0] ?? null) : null,
 				// area key: two areas with the same name stay apart (as in the log)
 				'root' => $root->blockKey(),
 				'size' => $d->file->size,
@@ -453,7 +458,7 @@ class RetentionRunner {
 				// Where the rule comes from – resolved to a name below
 				'ruleSource' => $d->resolution->isDefault()
 					? ($d->resolution->rule->personal ? $this->l->t('Default rule for personal folders') : $this->l->t('Default rule'))
-					: ($d->resolution->sourceFolderId() === $root->rootId ? $this->l->t('“%s”', [$root->label]) : null),
+					: ($d->resolution->sourceFolderId() === $root->rootId ? $this->l->t('“%s”', [$root->shown()]) : null),
 				'basis' => $d->resolution->rule->basis->value,
 				'referenceDate' => $d->reference?->timestamp,
 				'referenceSource' => $d->reference?->source,
@@ -512,6 +517,7 @@ class RetentionRunner {
 			if ($batch === []) {
 				$this->flushTags($tags, $stats);
 				$this->flushSuperseded();
+				$this->flushNotices();
 				return null;
 			}
 			$this->fileCache->prefetch(array_map(fn ($f) => $f->isFolder ? $f->fileId : $f->parentId, $batch));
@@ -543,11 +549,32 @@ class RetentionRunner {
 				if ($deadline !== null && microtime(true) >= $deadline) {
 					$this->flushTags($tags, $stats);
 					$this->flushSuperseded();
+					$this->flushNotices();
 					return $after;
 				}
 			}
 			$this->flushTags($tags, $stats);
 			$this->flushSuperseded();
+			$this->flushNotices();
+		}
+	}
+
+	/**
+	 * Sends the notices collected in act() and logs them – once per batch. Sending comes first;
+	 * a file gets its entry (and with it its deletion date) only once someone was notified.
+	 * An error is logged, the files are not noticed and wait for the next run.
+	 */
+	private function flushNotices(): void {
+		if (!$this->notices->hasPending()) {
+			return;
+		}
+		try {
+			foreach ($this->notices->flush($this->time->getTime()) as [$root, $decision, $mode, $message]) {
+				$status = $mode === LogEntry::MODE_REAL ? LogEntry::STATUS_NOTIFIED : LogEntry::STATUS_WOULD_NOTIFY;
+				$this->log($root, $decision, $mode, $status, $message, $this->time->getTime());
+			}
+		} catch (Throwable $e) {
+			$this->logger->error('folder_retention: sending or logging notices before deletion failed', ['exception' => $e]);
 		}
 	}
 
@@ -585,6 +612,9 @@ class RetentionRunner {
 			return $batch;
 		}
 		$lastDeleted = $this->logMapper->lastDeleted(array_map(fn (FileRow $f) => $f->fileId, $files));
+		// notices of the mode the run works in: one from simulation mode never counts for a real run
+		$noticed = $this->logMapper->lastNoticed(array_map(fn (FileRow $f) => $f->fileId, $files),
+			$this->settings->isSimulation() ? LogEntry::MODE_SIMULATION : LogEntry::MODE_REAL);
 		$unseen = [];
 		$restored = [];
 		foreach ($files as $f) {
@@ -605,7 +635,7 @@ class RetentionRunner {
 			isset($unseen[$f->fileId]) || isset($restored[$f->fileId]) ? $now : $f->firstSeen,
 			$lastDeleted[$f->fileId] ?? null,
 			$seenMark,
-		), $batch);
+		)->withNotice($noticed[$f->fileId] ?? null), $batch);
 	}
 
 	/**
@@ -644,7 +674,9 @@ class RetentionRunner {
 		if ($chain === null) {
 			return [null, $this->language->l10n()->t('File is no longer within the area')];
 		}
-		$row = $row->with($row->firstSeen ?? $d->file->firstSeen, $this->logMapper->lastDeleted([$row->fileId])[$row->fileId] ?? null, $this->settings->seenMaxFileId() ?? 0);
+		$row = $row->with($row->firstSeen ?? $d->file->firstSeen, $this->logMapper->lastDeleted([$row->fileId])[$row->fileId] ?? null, $this->settings->seenMaxFileId() ?? 0)
+			// fresh from the log as well: a file of a "notify" rule goes only a day after a real notice
+			->withNotice($this->logMapper->lastNoticed([$row->fileId], LogEntry::MODE_REAL)[$row->fileId] ?? null);
 		$ruleSet = $this->rules->snapshot()->forRoot($root);
 		$defaultApplies = !$root->isHome() || $ruleSet->personal !== null;
 		$fresh = $this->evaluator->evaluate($row, $chain, $ruleSet, $defaultApplies, $this->settings->timezone(), $now);
@@ -663,6 +695,11 @@ class RetentionRunner {
 	 * @return array{0: ?string, 1: ?string} status (null = not due) and message
 	 */
 	private function act(RetentionRoot $root, Decision $d, RuleSet $ruleSet, bool $simulate, bool $dryRun, int $now, RunStats $stats): array {
+		if ($d->noticeDue && !$dryRun) {
+			// never due at the same time: the notice moves the deletion a day ahead (Evaluator)
+			$stats->notified++;
+			$this->notices->add($root, $d, $simulate || $this->simulationSwitched);
+		}
 		if (!$d->isDueAt($now)) {
 			if (!$dryRun) {
 				$this->superseded[] = $d->file->fileId;

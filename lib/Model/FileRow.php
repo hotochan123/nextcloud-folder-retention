@@ -30,13 +30,24 @@ final class FileRow {
 		public readonly ?int $seenMaxFileId = null,
 		/** oc_filecache.etag – changes with every content change, even if a client keeps the mtime */
 		public readonly string $etag = '',
+		/**
+		 * newest notice before deletion of this file ID according to the log, in the mode of the
+		 * run (real or simulation); null = never noticed
+		 */
+		public readonly ?int $noticedAt = null,
 	) {
 	}
 
 	/** Copy with "first seen" and last deletion (both come from the app's own tables) */
 	public function with(?int $firstSeen, ?int $lastDeleted, ?int $seenMaxFileId = null): self {
 		return new self($this->fileId, $this->storageId, $this->parentId, $this->path, $this->mtime,
-			$this->creationTime, $this->uploadTime, $this->size, $this->isFolder, $firstSeen, $lastDeleted, $seenMaxFileId, $this->etag);
+			$this->creationTime, $this->uploadTime, $this->size, $this->isFolder, $firstSeen, $lastDeleted, $seenMaxFileId, $this->etag, $this->noticedAt);
+	}
+
+	/** Copy with the newest notice before deletion (from the log) */
+	public function withNotice(?int $noticedAt): self {
+		return new self($this->fileId, $this->storageId, $this->parentId, $this->path, $this->mtime,
+			$this->creationTime, $this->uploadTime, $this->size, $this->isFolder, $this->firstSeen, $this->lastDeleted, $this->seenMaxFileId, $this->etag, $noticedAt);
 	}
 
 	/** Created after the update to 0.8 (new file ID, e.g. a copy)? */

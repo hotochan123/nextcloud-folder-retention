@@ -11,7 +11,8 @@ What it does:
 
 1. starts a throwaway Nextcloud (`nextcloud:34.0.4-apache`, SQLite, no published port) in
    its own container `fret-shots-<pid>`, removed on exit; it never touches other containers;
-2. installs groupfolders from the GitHub source tarball (never from apps.nextcloud.com – its
+2. installs groupfolders from the GitHub source tarball, kept in the cache shared with `dev/it` and
+   `dev/e2e` (`dev/lib/groupfolders.sh`, `FRET_GF_CACHE`; never from apps.nextcloud.com – its
    rate limit blocks the whole IP) and this app from the working tree (`js/` must be built,
    otherwise it is built with `node:24-alpine`);
 3. creates English demo content: four accounts, the Team folders Finance, HR, Projects and
@@ -28,6 +29,6 @@ What it does:
 Requirements on the host: Docker, `firefox`, Node ≥ 18, `curl`. geckodriver 0.35 is downloaded
 into `dev/shots/.tools/` on first use (or set `GECKODRIVER=`).
 
-Other variables: `IMAGE`, `GF_TAG`, `OUT` (output directory), `FRET_SHOTS_PORT` (geckodriver port).
+Other variables: `IMAGE`, `GF_TAG`, `FRET_GF_CACHE`, `OUT` (output directory), `FRET_SHOTS_PORT` (geckodriver port).
 The browser reaches the container through its Docker bridge IP; the address never appears in
 the pictures. `appinfo/info.xml` points at the files under `main/screenshots/` on GitHub.

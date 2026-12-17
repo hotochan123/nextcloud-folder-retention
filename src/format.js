@@ -60,11 +60,23 @@ export function effectText(eff) {
 	if (isNever(rule)) {
 		return t('folder_retention', 'Files are never deleted automatically.')
 	}
-	let text = deletionSentence(rule)
-	if (rule.notify) {
-		text += ' ' + t('folder_retention', 'The owner is notified one day in advance.')
-	}
-	return text
+	const text = deletionSentence(rule)
+	return rule.notify ? text + ' ' + noticeText(rule) : text
+}
+
+/** A 1-day rule: the notice window opens on upload, so the notice comes with the first run */
+export function isOneDay(rule) {
+	return rule?.periodUnit === 'day' && Number(rule.periodValue) === 1
+}
+
+/**
+ * Sentence on the notice before deletion of a rule with "notify". A file is deleted at the earliest
+ * one day after its notice – with a 1-day rule that is later than the period alone says.
+ */
+export function noticeText(rule) {
+	return isOneDay(rule)
+		? t('folder_retention', 'With a period of 1 day the people who worked on the files are notified on the first run, so files stay at least one day after that.')
+		: t('folder_retention', 'The people who worked on the files are notified one day before deletion.')
 }
 
 /**
@@ -138,12 +150,12 @@ export function unblockPayload(entries) {
  */
 export function categoryOf(status, supersededAt = null) {
 	if (status === 'would_delete' && supersededAt) return 'superseded'
-	if (status === 'deleted' || status === 'would_delete') return status
+	if (['deleted', 'would_delete', 'notified', 'would_notify'].includes(status)) return status
 	return status.startsWith('skipped') ? 'skipped' : 'error'
 }
 
 /** Badge tone per status group */
-export const CATEGORY_TONE = { error: 'error', deleted: 'delete', would_delete: 'sim', superseded: 'old', skipped: 'skip' }
+export const CATEGORY_TONE = { error: 'error', deleted: 'delete', would_delete: 'sim', superseded: 'old', notified: 'skip', would_notify: 'skip', skipped: 'skip' }
 
 export function baseName(path) {
 	return path.slice(path.lastIndexOf('/') + 1)
@@ -170,7 +182,7 @@ export function formatTime(ts) {
 /**
  * Counts per status group as badges, only those present.
  *
- * @param {{deleted: number, would_delete: number, superseded?: number, skipped: number, error: number}} counts
+ * @param {{deleted: number, would_delete: number, superseded?: number, notified?: number, would_notify?: number, skipped: number, error: number}} counts
  * @return {Array<{key: string, label: string, tone: string}>}
  */
 export function countChips(counts) {
@@ -178,6 +190,9 @@ export function countChips(counts) {
 		['error', c => n('folder_retention', '%n error', '%n errors', c)],
 		['deleted', c => n('folder_retention', '%n deleted', '%n deleted', c)],
 		['would_delete', c => n('folder_retention', '%n would be deleted', '%n would be deleted', c)],
+		// files whose people were notified (one notification per person may cover many files)
+		['notified', c => n('folder_retention', '%n notified', '%n notified', c)],
+		['would_notify', c => n('folder_retention', '%n would be notified', '%n would be notified', c)],
 		['skipped', c => n('folder_retention', '%n skipped', '%n skipped', c)],
 		['superseded', c => n('folder_retention', '%n superseded', '%n superseded', c)],
 	]
@@ -212,7 +227,10 @@ export function groupUpcoming(items) {
 		const folder = slash < 0 ? '' : item.path.slice(0, slash)
 		const folderKey = `${item.root}\n${folder}`
 		if (!day.folders.has(folderKey)) {
-			day.folders.set(folderKey, { key: folderKey, folder, root: item.root, total: 0, size: 0, items: [] })
+			// the folder as shown: personal areas with the account's display name (server's displayPath)
+			const shown = item.displayPath ?? item.path
+			const shownSlash = shown.lastIndexOf('/')
+			day.folders.set(folderKey, { key: folderKey, folder, displayFolder: shownSlash < 0 ? '' : shown.slice(0, shownSlash), accountId: item.accountId ?? null, root: item.root, total: 0, size: 0, items: [] })
 		}
 		const f = day.folders.get(folderKey)
 		f.items.push(item)
@@ -225,6 +243,46 @@ export function groupUpcoming(items) {
 		.sort((a, b) => (a.overdue === b.overdue ? a.key.localeCompare(b.key) : a.overdue ? -1 : 1))
 		.map(day => ({
 			...day,
-			folders: [...day.folders.values()].sort((a, b) => natural.compare(a.folder, b.folder) || a.root.localeCompare(b.root)),
+			folders: [...day.folders.values()].sort((a, b) => natural.compare(a.displayFolder, b.displayFolder) || a.root.localeCompare(b.root)),
 		}))
+}
+
+/** "Account ID: <uid>" – tooltip and detail line of an account (one wording everywhere) */
+export function accountIdLabel(uid) {
+	return t('folder_retention', 'Account ID: {id}', { id: uid })
+}
+
+/**
+ * A stored log message split so that the account it names shows with its current display name.
+ * Every occurrence of the account ID becomes { text: <name>, accountId }; the rest stays text.
+ * A deleted account (name null) leaves the message as it is.
+ *
+ * @param {string|null} message stored message
+ * @param {{id: string, name: string|null, label?: string|null}|null} account the account the server found in it (label: name plus
+ *   shortened ID when another account has the same name)
+ * @return {Array<{text: string, accountId?: string}>}
+ */
+export function messageParts(message, account) {
+	if (!message) {
+		return []
+	}
+	if (!account?.id || !account.name || account.name === account.id) {
+		return [{ text: message }]
+	}
+	// only whole occurrences: an ID "in" must not replace the "in" of "bin"
+	const escaped = account.id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+	const re = new RegExp(`(?<![\\p{L}\\p{N}_])${escaped}(?![\\p{L}\\p{N}_])`, 'gu')
+	const parts = []
+	let last = 0
+	for (const m of message.matchAll(re)) {
+		if (m.index > last) {
+			parts.push({ text: message.slice(last, m.index) })
+		}
+		parts.push({ text: account.label ?? account.name, accountId: account.id })
+		last = m.index + m[0].length
+	}
+	if (last < message.length) {
+		parts.push({ text: message.slice(last) })
+	}
+	return parts
 }

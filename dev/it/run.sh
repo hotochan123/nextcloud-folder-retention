@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Integration harness for folder_retention: starts a throwaway Nextcloud (SQLite, without a
-# published port), replays the data-loss scenarios from the 0.7.4 audit and prints one
+# Integration harness for folder_retention: starts a throwaway Nextcloud (SQLite, PostgreSQL, MariaDB or
+# MySQL, without a published port), replays the data-loss scenarios from the 0.7.4 audit and prints one
 # machine-readable line per scenario:
 #   PASS|FAIL|SKIP <id> <text>
 # Last line: "Harness <pass>/<fail>/<skip>", exit code 1 if at least one FAIL.
@@ -8,39 +8,57 @@
 #
 # Environment:
 #   IMAGE=nextcloud:34.0.4-apache   Nextcloud image (35 works too, groupfolders is chosen to match)
+#   DB=sqlite                       database: sqlite (default), pgsql, mariadb, mysql, or all = the four in parallel
 #   APP_SRC=<repo working tree>     source of the app; without js/ it is built with node:24-alpine
 #   ONLY=S1,S3                      only these scenarios (setup always runs)
 #   KEEP=1                          leave the container + work directory in place at the end
 #   GF_TAG=v22.0.6                  pin the groupfolders release (otherwise: newest matching one from GitHub)
-#   OLD_REV=fb4395c                 starting state for the update scenario S24
+#   FRET_GF_CACHE=<dir>             groupfolders cache shared with dev/e2e and dev/shots (dev/lib/groupfolders.sh)
+#   OLD_REV=fb4395c                 starting state for the update scenario S24 (default fb4395c) and the
+#                                   older version of the deletion comparison S41 (default: highest tag v*)
 #   NO_GF=1                         do not even try groupfolders (S8 = SKIP)
 #   FRET_IT_PREFIX=fret-a-          container prefix (default fret-it-), for parallel runs
 #
-# Never against the production instance: the harness only ever creates its own fret-it-* containers.
+# Never against the production instance: the harness only ever creates its own fret-it-* containers
+# (with a database also <container>-db).
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd "$HERE/../.." && pwd)"
+# shellcheck source=../lib/groupfolders.sh
+. "$HERE/../lib/groupfolders.sh"
 IMAGE="${IMAGE:-nextcloud:34.0.4-apache}"
 APP_SRC="$(cd "${APP_SRC:-$REPO}" && pwd)"
+DB="${DB:-sqlite}"
+case "$DB" in sqlite | pgsql | mariadb | mysql | all) ;; *) echo "DB must be sqlite, pgsql, mariadb, mysql or all" >&2; exit 2 ;; esac
 # FRET_IT_PREFIX: own prefix when several harness runs happen in parallel (e.g. fret-a-)
-C="${FRET_IT_PREFIX:-fret-it-}$$"
+PREFIX="${FRET_IT_PREFIX:-fret-it-}"
+C="$PREFIX$$"
 ONLY="${ONLY:-}"
 KEEP="${KEEP:-0}"
 NC_TZ=Europe/Berlin
+# S41 compares against OLD_REV when it is set, else against the highest tag v*; S24 starts from fb4395c by default
+S41_REV="${OLD_REV:-}"
 OLD_REV="${OLD_REV:-fb4395c}"
 PW='It-Harness-Pw-2026!'
+# database password of this run (the database is only reachable from the run's own network)
+DB_PW="it$(od -An -N12 -tx1 /dev/urandom | tr -d ' \n')"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/fret-it.XXXXXX")"
 RES="$WORK/results"
 : > "$RES"
 STARTED=$(date +%s)
 
+# every Nextcloud instance of this run: the main one and the separate instances of single scenarios
+INSTANCES=("$C" "$C-os" "$C-up" "$C-rm" "$C-rs" "$C-enc" "$C-s41old" "$C-s41new")
+
 cleanup() {
-	local rc=$?
+	local rc=$? i
 	if [[ "$KEEP" == 1 ]]; then
-		echo "KEEP=1: container $C (possibly also $C-os, $C-up, $C-rm, $C-rs, $C-enc) and $WORK are kept (docker rm -fv $C $C-os $C-up $C-rm $C-rs $C-enc)" >&2
+		echo "KEEP=1: containers ${INSTANCES[*]} (with a database also <name>-db) and $WORK are kept" >&2
 	else
-		docker rm -fv "$C" "$C-os" "$C-up" "$C-rm" "$C-rs" "$C-enc" >/dev/null 2>&1 || true
+		for i in "${INSTANCES[@]}"; do
+			docker rm -fv "$i" "$i-db" >/dev/null 2>&1 || true
+		done
 		if [[ $rc -eq 0 ]]; then
 			rm -rf "$WORK"
 		else
@@ -102,15 +120,17 @@ age_id() {
 	ts=$(ago "$days")
 	cts=$(ago "$cdays")
 	sql "UPDATE oc_filecache SET mtime = ? WHERE fileid = ?" "$ts" "$id"
-	sql "INSERT OR IGNORE INTO oc_filecache_extended (fileid) VALUES (?)" "$id"
+	[[ -n "$(sql "SELECT fileid FROM oc_filecache_extended WHERE fileid = ?" "$id")" ]] \
+		|| sql "INSERT INTO oc_filecache_extended (fileid) VALUES (?)" "$id"
 	sql "UPDATE oc_filecache_extended SET upload_time = ?, creation_time = ? WHERE fileid = ?" "$ts" "$cts" "$id"
 	seen "$id" "$ts"
 }
 
 # set "first seen" (only if the table exists – older states without the 0.8 migration)
 seen() {
-	sql "INSERT OR REPLACE INTO oc_folder_retention_seen (file_id, first_seen) SELECT ?, ?
-		WHERE EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'oc_folder_retention_seen')" "$1" "$2"
+	[[ -n "$(sql --tables oc_folder_retention_seen)" ]] || return 0
+	sql "DELETE FROM oc_folder_retention_seen WHERE file_id = ?" "$1"
+	sql "INSERT INTO oc_folder_retention_seen (file_id, first_seen) VALUES (?, ?)" "$1" "$2"
 }
 
 # fileid of a file in <user>'s home via the path below files/
@@ -189,19 +209,54 @@ build_js_if_needed() {
 		|| { echo "js build failed, see $WORK/js-build.txt" >&2; exit 2; }
 }
 
+# Database container <C>-db for the instance $C (not with DB=sqlite), reached through a legacy --link on
+# the default bridge: no network of its own, the host's address pools are nearly used up.
+# Sets DB_ARGS: the docker create options that make the Nextcloud image install against it.
+start_db() {
+	DB_ARGS=(-e SQLITE_DATABASE=nextcloud)
+	[[ "$DB" == sqlite ]] && return 0
+	local db="$C-db" i
+	info "starting $db ($DB)"
+	case "$DB" in
+	pgsql)
+		docker run -d --name "$db" \
+			-e POSTGRES_DB=nextcloud -e POSTGRES_USER=nextcloud -e POSTGRES_PASSWORD="$DB_PW" postgres:17-alpine >/dev/null
+		DB_ARGS=(--link "$db" -e POSTGRES_HOST="$db" -e POSTGRES_DB=nextcloud -e POSTGRES_USER=nextcloud -e POSTGRES_PASSWORD="$DB_PW")
+		# via TCP: during its init the image runs a temporary server on the socket only
+		for i in $(seq 1 120); do
+			docker exec "$db" pg_isready -h 127.0.0.1 -U nextcloud >/dev/null 2>&1 && return 0
+			sleep 1
+		done ;;
+	mariadb | mysql)
+		local img=mariadb:11.8 pre=MARIADB admin=mariadb-admin
+		[[ "$DB" == mysql ]] && { img=mysql:8.4; pre=MYSQL; admin=mysqladmin; }
+		docker run -d --name "$db" \
+			-e "${pre}_DATABASE=nextcloud" -e "${pre}_USER=nextcloud" -e "${pre}_PASSWORD=$DB_PW" -e "${pre}_RANDOM_ROOT_PASSWORD=1" \
+			"$img" --transaction-isolation=READ-COMMITTED --binlog-format=ROW >/dev/null
+		DB_ARGS=(--link "$db" -e MYSQL_HOST="$db" -e MYSQL_DATABASE=nextcloud -e MYSQL_USER=nextcloud -e MYSQL_PASSWORD="$DB_PW")
+		# via TCP: during its init the image runs a temporary server without networking
+		for i in $(seq 1 120); do
+			docker exec "$db" "$admin" ping -h127.0.0.1 --protocol=tcp -unextcloud -p"$DB_PW" --silent >/dev/null 2>&1 && return 0
+			sleep 1
+		done ;;
+	esac
+	echo "database $db did not come up" >&2
+	exit 2
+}
+
 # $1 (optional): function that puts files into the created container before the first start
 start_nc() {
 	local prep=${1:-}
-	info "starting $C from $IMAGE"
-	docker create --name "$C" \
-		-e SQLITE_DATABASE=nextcloud \
+	start_db
+	info "starting $C from $IMAGE ($DB)"
+	docker create --name "$C" "${DB_ARGS[@]}" \
 		-e NEXTCLOUD_ADMIN_USER=admin -e NEXTCLOUD_ADMIN_PASSWORD="$PW" \
 		-e NEXTCLOUD_TRUSTED_DOMAINS=localhost \
 		"$IMAGE" >/dev/null
 	[[ -z "$prep" ]] || "$prep"
 	docker start "$C" >/dev/null
 	local i
-	for i in $(seq 1 120); do
+	for i in $(seq 1 180); do
 		if occ status --output=json 2>/dev/null | grep -q '"installed":true'; then
 			# installation finished does not yet mean Apache is already answering
 			if docker exec "$C" curl -sf -o /dev/null http://localhost/status.php; then
@@ -221,33 +276,19 @@ install_groupfolders() {
 		GF_WHY='NO_GF=1 set'
 		return 0
 	fi
-	local major gfmajor tag
+	local major
 	major=$(occ status --output=json | sed -n 's/.*"versionstring":"\([0-9]*\)\..*/\1/p')
-	# groupfolders has counted in lockstep since NC 30 = v18: v(NC-12)
-	gfmajor=$((major - 12))
-	tag="${GF_TAG:-}"
-	if [[ -z "$tag" ]]; then
-		tag=$(curl -fsSL "https://api.github.com/repos/nextcloud/groupfolders/releases?per_page=100" 2>/dev/null \
-			| sed -n 's/.*"tag_name": *"\(v[0-9.]*\)".*/\1/p' | grep -E "^v$gfmajor\.[0-9]+\.[0-9]+$" \
-			| sort -V | tail -n1 || true)
-	fi
-	if [[ -z "$tag" ]]; then
-		GF_WHY="no groupfolders release v$gfmajor.x for NC $major found on GitHub"
-		return 0
-	fi
-	info "groupfolders $tag (source tarball from GitHub, without built JS – enough for occ)"
-	if ! curl -fsSL -o "$WORK/gf.tgz" "https://github.com/nextcloud/groupfolders/archive/refs/tags/$tag.tar.gz"; then
-		GF_WHY="download of groupfolders $tag from GitHub failed"
-		return 0
-	fi
-	docker cp "$WORK/gf.tgz" "$C:/tmp/gf.tgz"
+	# the shared cache of dev/lib/groupfolders.sh; GitHub is only asked for a newer release
+	gf_fetch "$major" || return 0
+	info "groupfolders $GF_TAG_USED ($GF_FROM; source tarball from GitHub, without built JS – enough for occ)"
+	docker cp "$GF_TGZ" "$C:/tmp/gf.tgz"
 	docker exec "$C" sh -c 'mkdir -p /var/www/html/custom_apps/groupfolders \
 		&& tar xzf /tmp/gf.tgz --strip-components=1 -C /var/www/html/custom_apps/groupfolders \
 		&& chown -R www-data:www-data /var/www/html/custom_apps/groupfolders'
 	if occ app:enable groupfolders >"$WORK/gf-enable.txt" 2>&1; then
 		GF_OK=1
 	else
-		GF_WHY="groupfolders $tag could not be enabled: $(tail -n1 "$WORK/gf-enable.txt")"
+		GF_WHY="groupfolders $GF_TAG_USED could not be enabled: $(tail -n1 "$WORK/gf-enable.txt")"
 	fi
 }
 
@@ -294,7 +335,7 @@ s5() {
 	set_sim false
 	retention_run s5
 	local rules
-	rules=$(sql "SELECT COALESCE(target, 'general') || '=' || period_unit || COALESCE(period_value, '')
+	rules=$(sql "SELECT COALESCE(target, 'general') || '=' || period_unit || COALESCE(CAST(period_value AS CHAR(20)), '')
 		FROM oc_folder_retention_rules WHERE folder_id IS NULL ORDER BY id" | paste -sd' ')
 	local deleted
 	deleted=$(sql "SELECT COUNT(*) FROM oc_folder_retention_log WHERE mode <> 'simulation' AND status = 'deleted'")
@@ -312,7 +353,7 @@ s5() {
 prepare_rules() {
 	occ folder_retention:run --dry-run >/dev/null 2>&1 || true # creates missing default rules
 	set_default_rules day 1
-	info "default rules now: $(sql "SELECT COALESCE(target, 'general') || '=' || COALESCE(period_value, '') || period_unit FROM oc_folder_retention_rules WHERE folder_id IS NULL" | paste -sd' ')"
+	info "default rules now: $(sql "SELECT COALESCE(target, 'general') || '=' || COALESCE(CAST(period_value AS CHAR(20)), '') || period_unit FROM oc_folder_retention_rules WHERE folder_id IS NULL" | paste -sd' ')"
 }
 
 s7() {
@@ -406,7 +447,7 @@ s4() {
 	occ files:scan --path=/frank/files >/dev/null
 	local id ext
 	id=$(fid s4-scan.txt)
-	ext=$(sql "SELECT 'mtime=' || f.mtime || ' upload_time=' || COALESCE(e.upload_time, 'NULL') || ' creation_time=' || COALESCE(e.creation_time, 'NULL')
+	ext=$(sql "SELECT 'mtime=' || f.mtime || ' upload_time=' || COALESCE(CAST(e.upload_time AS CHAR(20)), 'NULL') || ' creation_time=' || COALESCE(CAST(e.creation_time AS CHAR(20)), 'NULL')
 		FROM oc_filecache f LEFT JOIN oc_filecache_extended e ON e.fileid = f.fileid WHERE f.fileid = ?" "$id")
 	retention_run s4
 	if in_files frank s4-scan.txt; then
@@ -656,7 +697,7 @@ s14() {
 		http://localhost/remote.php/dav/files/erin/s14-orig.txt \
 		|| { result FAIL S14 "precondition: WebDAV COPY failed"; return 0; }
 	local ext since
-	ext=$(sql "SELECT 'upload_time=' || COALESCE(e.upload_time, 'NULL') FROM oc_filecache_extended e WHERE e.fileid = ?" "$(fid s14-copy.txt)")
+	ext=$(sql "SELECT 'upload_time=' || COALESCE(CAST(e.upload_time AS CHAR(20)), 'NULL') FROM oc_filecache_extended e WHERE e.fileid = ?" "$(fid s14-copy.txt)")
 	since=$(occ config:app:get folder_retention seen_max_fileid 2>/dev/null || echo missing)
 	retention_run s14
 	if in_files erin s14-copy.txt && in_trash erin s14-orig.txt; then
@@ -677,10 +718,12 @@ s10() {
 	storage=$(sql "SELECT numeric_id FROM oc_storages WHERE id = 'home::heidi'")
 	old=$(ago 10)
 	sql "UPDATE oc_filecache SET mtime = ? WHERE storage = ? AND path LIKE 'files/s10/s10-%'" "$old" "$storage"
-	sql "INSERT OR REPLACE INTO oc_filecache_extended (fileid, creation_time, upload_time)
+	sql "DELETE FROM oc_filecache_extended WHERE fileid IN (SELECT fileid FROM oc_filecache WHERE storage = ? AND path LIKE 'files/s10/s10-%')" "$storage"
+	sql "INSERT INTO oc_filecache_extended (fileid, creation_time, upload_time)
 		SELECT fileid, ?, ? FROM oc_filecache WHERE storage = ? AND path LIKE 'files/s10/s10-%'" "$old" "$old" "$storage"
-	if [[ -n "$(sql "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'oc_folder_retention_seen'")" ]]; then
-		sql "INSERT OR REPLACE INTO oc_folder_retention_seen (file_id, first_seen)
+	if [[ -n "$(sql --tables oc_folder_retention_seen)" ]]; then
+		sql "DELETE FROM oc_folder_retention_seen WHERE file_id IN (SELECT fileid FROM oc_filecache WHERE storage = ? AND path LIKE 'files/s10/s10-%')" "$storage"
+		sql "INSERT INTO oc_folder_retention_seen (file_id, first_seen)
 			SELECT fileid, ? FROM oc_filecache WHERE storage = ? AND path LIKE 'files/s10/s10-%'" "$old" "$storage"
 	fi
 
@@ -714,7 +757,7 @@ s10() {
 
 	local dup rows trashed remain lost lockmsg=0
 	dup=$(sql "SELECT COUNT(*) FROM (SELECT file_id FROM oc_folder_retention_log
-		WHERE mode <> 'simulation' AND path LIKE '%/s10/%' GROUP BY file_id HAVING COUNT(*) > 1)")
+		WHERE mode <> 'simulation' AND path LIKE '%/s10/%' GROUP BY file_id HAVING COUNT(*) > 1) dup")
 	rows=$(sql "SELECT status || '=' || COUNT(*) FROM oc_folder_retention_log WHERE path LIKE '%/s10/%' GROUP BY status" | paste -sd' ')
 	trashed=$(docker exec "$C" sh -c "ls /var/www/html/data/heidi/files_trashbin/files/ 2>/dev/null | grep -c '^s10-' || true")
 	remain=$(docker exec "$C" sh -c "ls /var/www/html/data/heidi/files/s10/ | grep -c '^s10-' || true")
@@ -808,7 +851,7 @@ s18() {
 		http://localhost/remote.php/dav/files/victor/s18-orig.txt \
 		|| { result FAIL S18 "precondition: WebDAV COPY failed"; return 0; }
 	local ext a b
-	ext=$(sql "SELECT 'fileid=' || f.fileid || ' upload_time=' || COALESCE(e.upload_time, 'NULL') FROM oc_filecache f LEFT JOIN oc_filecache_extended e ON e.fileid = f.fileid WHERE f.fileid = ?" "$(fid s18-copy.txt)")
+	ext=$(sql "SELECT 'fileid=' || f.fileid || ' upload_time=' || COALESCE(CAST(e.upload_time AS CHAR(20)), 'NULL') FROM oc_filecache f LEFT JOIN oc_filecache_extended e ON e.fileid = f.fileid WHERE f.fileid = ?" "$(fid s18-copy.txt)")
 	retention_run s18-a
 	a=$(in_files victor s18-copy.txt && echo present || echo gone)
 	retention_run s18-b
@@ -1287,7 +1330,7 @@ s26() {
 	prepare_rules
 	set_sim false
 	local rules_before rules_after
-	rules_before=$(sql "SELECT COALESCE(target, 'general') || '=' || COALESCE(period_value, '') || period_unit FROM oc_folder_retention_rules WHERE folder_id IS NULL ORDER BY id" | paste -sd' ')
+	rules_before=$(sql "SELECT COALESCE(target, 'general') || '=' || COALESCE(CAST(period_value AS CHAR(20)), '') || period_unit FROM oc_folder_retention_rules WHERE folder_id IS NULL ORDER BY id" | paste -sd' ')
 	occ app:remove folder_retention >"$WORK/s26-remove.txt" 2>&1 \
 		|| { result FAIL S26 "occ app:remove failed: $(tail -n2 "$WORK/s26-remove.txt" | paste -sd' ')"; return 0; }
 	if docker exec "$C" test -d /var/www/html/custom_apps/folder_retention; then
@@ -1297,7 +1340,7 @@ s26() {
 	install_app
 	local sim
 	sim=$(occ config:app:get folder_retention simulation_mode 2>/dev/null || echo missing)
-	rules_after=$(sql "SELECT COALESCE(target, 'general') || '=' || COALESCE(period_value, '') || period_unit FROM oc_folder_retention_rules WHERE folder_id IS NULL ORDER BY id" | paste -sd' ')
+	rules_after=$(sql "SELECT COALESCE(target, 'general') || '=' || COALESCE(CAST(period_value AS CHAR(20)), '') || period_unit FROM oc_folder_retention_rules WHERE folder_id IS NULL ORDER BY id" | paste -sd' ')
 	put uma s26-due.txt
 	age s26-due.txt 10
 	retention_run s26
@@ -1335,12 +1378,12 @@ s27() {
 	done <<< "$stmts"
 	install_app
 	local tables sim rules dry rc=0
-	tables=$(sql "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name LIKE 'oc_folder_retention_%'")
+	tables=$(sql --tables 'oc_folder_retention_%' | wc -l | tr -d ' ')
 	sim=$(occ config:app:get folder_retention simulation_mode 2>/dev/null || echo missing)
 	put ulla s27-old.txt
 	age s27-old.txt 400
 	dry=$(occ folder_retention:run --dry-run 2>&1) || rc=$?
-	rules=$(sql "SELECT COALESCE(target, 'general') || '=' || period_unit || COALESCE(period_value, '')
+	rules=$(sql "SELECT COALESCE(target, 'general') || '=' || period_unit || COALESCE(CAST(period_value AS CHAR(20)), '')
 		FROM oc_folder_retention_rules WHERE folder_id IS NULL ORDER BY id" | paste -sd' ')
 	local note="$n statements from INSTALL.md; afterwards tables=$tables, simulation_mode=$sim, rules: ${rules:-none}, dry run rc=$rc$( [[ "$dry" == *s27-old* ]] && echo ', 400-day-old file due' )"
 	if [[ "$tables" == 5 && ( "$sim" == 1 || "$sim" == true ) && "$rules" =~ ^general=never\ personal=never$ && $rc == 0 && "$dry" != *s27-old* ]]; then
@@ -1361,7 +1404,7 @@ s31() {
 	fi
 	local C="$C-enc"
 	side_nc
-	docker cp "$WORK/gf.tgz" "$C:/tmp/gf.tgz"
+	docker cp "$GF_TGZ" "$C:/tmp/gf.tgz"
 	docker exec "$C" sh -c 'mkdir -p /var/www/html/custom_apps/groupfolders \
 		&& tar xzf /tmp/gf.tgz --strip-components=1 -C /var/www/html/custom_apps/groupfolders \
 		&& chown -R www-data:www-data /var/www/html/custom_apps/groupfolders'
@@ -1566,7 +1609,7 @@ s36() {
 	sql "ALTER TABLE oc_folder_retention_log DROP COLUMN root_key"
 	mig=$(docker exec -u www-data "$C" php /tmp/fret-proc.php migrate 1004Date20261005000000 2>&1 | tail -n1 || true)
 	mig+="/$(docker exec -u www-data "$C" php /tmp/fret-proc.php migrate 1004Date20261005000000 2>&1 | tail -n1 || true)"
-	col=$(sql "SELECT COUNT(*) FROM pragma_table_info('oc_folder_retention_log') WHERE name = 'root_key'")
+	col=$(sql --columns oc_folder_retention_log | grep -cx root_key || true)
 	[[ "$groups" == *'"root":"0000000001:000000000100","total":1'* && "$groups" == *'"root":"0000000001:000000000200","total":2'* ]] || ok=0
 	[[ "$files" == *'b.txt'* && "$files" == *'c.txt'* && "$files" != *'a.txt'* ]] || ok=0
 	[[ "$keyed" -gt 0 ]] || ok=0
@@ -1756,7 +1799,127 @@ s39() {
 	fi
 }
 
+# Notice before deletion (rule with "notify"): a long overdue file is noticed first and deleted at the
+# earliest a day after its notice – in a personal folder (creator bob) and a team folder (creator carol).
+# One Nextcloud notification per person; simulation notifies nobody and logs who would have been.
+s40() {
+	api40() {
+		docker exec "$C" curl -s -o /dev/null -w '%{http_code}' -u "admin:$PW" -H 'OCS-APIRequest: true' \
+			-H 'Content-Type: application/json' -X PUT -d "$2" "http://localhost/index.php/apps/folder_retention/api/$1"
+	}
+	notes40() { sql "SELECT COUNT(*) FROM oc_notifications n WHERE n.app = 'folder_retention' AND n.user = ?" "$1"; } # qualified: "user" is a keyword on PostgreSQL
+	noticed40() { sql "SELECT COUNT(*) FROM oc_folder_retention_log WHERE status = 'notified' AND mode = ? AND path LIKE ?" "$1" "%$2"; }
+	# as if the notice had been sent 25 hours ago
+	back40() { sql "UPDATE oc_folder_retention_log SET deleted_at = deleted_at - 90000 WHERE status = 'notified' AND path LIKE ?" "%$1"; }
+	local rule='{"periodUnit":"day","periodValue":1,"scope":"inherit","basis":"created","notify":true}'
+	local ok=1 note='' h team=0 gid tdir
+	set_sim false
+	docker exec "$C" curl -sf -o /dev/null -u "bob:$PW" -X MKCOL http://localhost/remote.php/dav/files/bob/S40
+	put bob S40/s40-own.txt
+	age s40-own.txt 10
+	h=$(api40 "rules/$(fid_path bob S40)" "$rule")
+	note+="rule HTTP $h; "
+	if [[ "$GF_OK" == 1 ]]; then
+		team=1
+		gid=$(gf_create Team40 team40 carol)
+		docker exec "$C" curl -sf -o /dev/null -u "carol:$PW" -X MKCOL http://localhost/remote.php/dav/files/carol/Team40/S40T
+		put carol Team40/S40T/s40-team.txt
+		age s40-team.txt 10
+		tdir=$(fid S40T)
+		h=$(api40 "rules/$tdir" "$rule")
+		note+="team rule HTTP $h; "
+	fi
+
+	# run 1: noticed, nothing deleted
+	retention_run s40-1
+	in_files bob S40/s40-own.txt || ok=0
+	[[ "$(last_status s40-own.txt)" == 'real:notified ('*'bob'*')' ]] || ok=0
+	[[ "$(notes40 bob)" == 1 ]] || ok=0
+	note+="run 1: own $(in_files bob S40/s40-own.txt && echo stays || echo GONE) [$(last_status s40-own.txt)], bob notifications $(notes40 bob)"
+	if [[ $team == 1 ]]; then
+		[[ "$(last_status s40-team.txt)" == 'real:notified ('*'carol'*')' ]] || ok=0
+		gf_trashed s40-team.txt && ok=0
+		[[ "$(notes40 carol)" == 1 ]] || ok=0
+		note+=", team [$(last_status s40-team.txt)], carol notifications $(notes40 carol)"
+	fi
+
+	# run 2 right after: nothing deleted, nobody noticed twice
+	retention_run s40-2
+	in_files bob S40/s40-own.txt || ok=0
+	[[ "$(noticed40 real s40-own.txt)" == 1 && "$(notes40 bob)" == 1 ]] || ok=0
+	[[ $team == 0 ]] || { gf_trashed s40-team.txt && ok=0; [[ "$(noticed40 real s40-team.txt)" == 1 ]] || ok=0; }
+	note+="; run 2: own $(in_files bob S40/s40-own.txt && echo stays || echo GONE), notices $(noticed40 real s40-own.txt)"
+
+	# a day after the notice: into the trash bin
+	back40 s40-own.txt
+	back40 s40-team.txt
+	retention_run s40-3
+	in_trash bob s40-own.txt || ok=0
+	[[ $team == 0 ]] || { gf_trashed s40-team.txt || ok=0; }
+	note+="; 25 h later: own $(in_trash bob s40-own.txt && echo trash || echo NOT-IN-TRASH)"
+	[[ $team == 0 ]] || note+=", team $(gf_trashed s40-team.txt && echo trash || echo NOT-IN-TRASH)"
+
+	# simulation: nobody notified, the log names who would have been
+	set_sim true
+	put bob S40/s40-sim.txt
+	age s40-sim.txt 10
+	local before
+	before=$(notes40 bob)
+	retention_run s40-4
+	in_files bob S40/s40-sim.txt || ok=0
+	[[ "$(last_status s40-sim.txt)" == 'simulation:would_notify ('*'bob'*')' ]] || ok=0
+	[[ "$(notes40 bob)" == "$before" ]] || ok=0
+	note+="; simulation: [$(last_status s40-sim.txt)], bob notifications $before → $(notes40 bob)"
+	set_sim false
+	[[ $team == 1 ]] || note+="; team part SKIPPED: $GF_WHY"
+	if [[ $ok == 1 ]]; then
+		result PASS S40 "$note"
+	else
+		result FAIL S40 "$note"
+	fi
+}
+
+# S41, the deletion comparison against the last release
+# shellcheck source=s41.sh
+. "$HERE/s41.sh"
+
 # ---------------------------------------------------------------- sequence
+
+# DB=all: the four databases in parallel, each a child run of this script with its own prefix
+# and its own log; afterwards their lines with "<db>:" before the scenario ID, per database
+# "Harness <db> p/f/s", last the sum "Harness p/f/s". Exit 1 on any FAIL or a child without totals.
+run_all() {
+	local d pids=() line p f s tp=0 tf=0 ts=0
+	build_js_if_needed
+	trap 'kill "${pids[@]}" 2>/dev/null || true' INT TERM
+	for d in sqlite pgsql mariadb mysql; do
+		DB=$d FRET_IT_PREFIX="$C-$d-" "${BASH_SOURCE[0]}" >"$WORK/$d.out" 2>"$WORK/$d.err" &
+		pids+=($!)
+	done
+	info "four runs in parallel (logs in $WORK/<db>.err)"
+	for p in "${pids[@]}"; do wait "$p" || true; done
+	for d in sqlite pgsql mariadb mysql; do
+		line=$(grep -E '^Harness [0-9]+/[0-9]+/[0-9]+$' "$WORK/$d.out" | tail -n1 || true)
+		sed -nE "s/^(PASS|FAIL|SKIP) /\1 $d:/p" "$WORK/$d.out"
+		if [[ -z "$line" ]]; then
+			echo "FAIL $d:setup run ended without totals, see $WORK/$d.err: $(tail -n1 "$WORK/$d.err")"
+			echo "Harness $d 0/1/0"
+			tf=$((tf + 1))
+			continue
+		fi
+		IFS=/ read -r p f s <<<"${line#Harness }"
+		echo "Harness $d $p/$f/$s"
+		tp=$((tp + p)); tf=$((tf + f)); ts=$((ts + s))
+	done
+	info "runtime $(( $(now) - STARTED )) s, image $IMAGE, app from $APP_SRC"
+	echo "Harness $tp/$tf/$ts"
+	[[ "$tf" == 0 ]]
+}
+
+if [[ "$DB" == all ]]; then
+	run_all
+	exit
+fi
 
 setup
 scenario S5 s5
@@ -1799,6 +1962,8 @@ scenario S36 s36
 scenario S37 s37
 scenario S38 s38
 scenario S39 s39
+scenario S40 s40
+scenario S41 s41
 
 pass=$(grep -c '^PASS ' "$RES" || true)
 fail=$(grep -c '^FAIL ' "$RES" || true)

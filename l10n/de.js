@@ -1,6 +1,10 @@
 OC.L10N.register(
     "folder_retention",
     {
+        "_%1$s and %n more_::_%1$s and %n more_": [
+            "%1$s und %n weitere",
+            "%1$s und %n weitere"
+        ],
         "_%n day_::_%n days_": [
             "%n Tag",
             "%n Tage"
@@ -21,6 +25,10 @@ OC.L10N.register(
             "%n Datei ist bereits fällig.",
             "%n Dateien sind bereits fällig."
         ],
+        "_%n file will be moved to the trash bin from %1$s_::_%n files will be moved to the trash bin from %1$s_": [
+            "%n Datei wird ab dem %1$s in den Papierkorb verschoben",
+            "%n Dateien werden ab dem %1$s in den Papierkorb verschoben"
+        ],
         "_%n file_::_%n files_": [
             "%n Datei",
             "%n Dateien"
@@ -28,6 +36,10 @@ OC.L10N.register(
         "_%n month_::_%n months_": [
             "%n Monat",
             "%n Monate"
+        ],
+        "_%n notified_::_%n notified_": [
+            "%n benachrichtigt",
+            "%n benachrichtigt"
         ],
         "_%n of the listed files is in a subfolder with a different rule (see column “Rule”)._::_%n of the listed files are in subfolders with a different rule (see column “Rule”)._": [
             "%n der aufgeführten Dateien liegen in Unterordnern mit anderer Regel (siehe Spalte „Regel“).",
@@ -56,6 +68,10 @@ OC.L10N.register(
         "_%n would be deleted_::_%n would be deleted_": [
             "%n würde gelöscht",
             "%n würden gelöscht"
+        ],
+        "_%n would be notified_::_%n would be notified_": [
+            "%n würde benachrichtigt",
+            "%n würden benachrichtigt"
         ],
         "_file becomes due in the next {days} days (including those already due)._::_files become due in the next {days} days (including those already due)._": [
             "Datei wird in den nächsten {days} Tagen fällig (bereits fällige eingeschlossen).",
@@ -110,6 +126,7 @@ OC.L10N.register(
         "{days} days": "{days} Tage",
         "{period} after the last modification": "{period} nach der letzten Änderung",
         "{period} after upload to Nextcloud": "{period} nach Ablage in Nextcloud",
+        "%1$s (%2$s)": "%1$s (%2$s)",
         "%1$s, locked until %2$s UTC": "%1$s, Sperre bis %2$s UTC",
         "%s – further deletions halted for this run": "%s – weitere Löschungen in diesem Lauf angehalten",
         "%s (folder rule 2)": "%s (Ordnerregel 2)",
@@ -128,8 +145,11 @@ OC.L10N.register(
         "A system tag has one name for all accounts, whatever language they use. Choose the main language of your instance – or “Neutral” if your accounts use different languages: tags then read “⌛ 2 w” or “⌛ ∞”, new log entries are written in English. After a change, the tags are renamed within a few minutes; earlier log entries keep their language.": "Ein System-Tag hat für alle Konten denselben Namen, egal welche Sprache sie nutzen. Wählen Sie die Hauptsprache Ihrer Instanz – oder „Neutral“, wenn Ihre Konten verschiedene Sprachen nutzen: Tags heißen dann „⌛ 2 w“ oder „⌛ ∞“, neue Protokolleinträge werden auf Englisch geschrieben. Nach einer Änderung werden die Tags innerhalb weniger Minuten umbenannt; frühere Protokolleinträge behalten ihre Sprache.",
         "Account %s does not exist": "Konto %s existiert nicht",
         "Account %s may not delete the file (missing delete permission, e.g. group permissions or ACL)": "Konto %s darf die Datei nicht löschen (fehlendes Löschrecht, z. B. Gruppenrechte oder ACL)",
+        "Account ID": "Konto-ID",
+        "Account ID: {id}": "Konto-ID: {id}",
         "Account is treated as a workspace": "Konto wird als Arbeitsbereich behandelt",
         "Account is treated as personal again": "Konto wird wieder als persönlich behandelt",
+        "Account name": "Kontoname",
         "Account not found": "Konto nicht gefunden",
         "Affected files · {title}": "Betroffene Dateien · {title}",
         "All listed files are in subfolders with a different rule (see column “Rule”).": "Alle aufgeführten Dateien liegen in Unterordnern mit anderer Regel (siehe Spalte „Regel“).",
@@ -302,6 +322,7 @@ OC.L10N.register(
         "No rule on this folder": "Keine Regel an diesem Ordner",
         "No subfolders": "Keine Unterordner",
         "No system cron.": "Kein System-Cron.",
+        "Nobody found to notify": "Niemand zum Benachrichtigen gefunden",
         "none": "keine",
         "None – upload time unknown": "Keins – Ablagezeit unbekannt",
         "none yet": "noch keiner",
@@ -310,8 +331,12 @@ OC.L10N.register(
         "Nothing is deleted in locked areas. Find the cause, then lift the lock per area: Administration → Folder retention or": "In gesperrten Bereichen wird nichts gelöscht. Ursache klären, dann Sperre je Bereich aufheben: Verwaltung → Ordner-Aufbewahrung oder",
         "Nothing is deleted; due files are only recorded in the log.": "Es wird nichts gelöscht; fällige Dateien werden nur im Protokoll vermerkt.",
         "Nothing is due in this time span.": "In diesem Zeitraum wird nichts fällig.",
+        "notices %d": "Benachrichtigungen %d",
+        "notified": "benachrichtigt",
+        "Notified": "Benachrichtigt",
+        "Notified: %s": "Benachrichtigt: %s",
         "notify must be true or false": "notify muss true oder false sein",
-        "Notify the owner one day before deletion": "Besitzer einen Tag vor der Löschung benachrichtigen",
+        "Notify the people who worked on the files one day before deletion": "Die Personen, die an den Dateien gearbeitet haben, einen Tag vor dem Löschen benachrichtigen",
         "Older entries are removed after each daily run. Entries about files that were moved to the trash bin stay as long as the file still exists – the app needs them so that a restored file starts its retention period anew. When an account is deleted, the entries for its personal folder are removed as well.": "Ältere Einträge werden nach jedem täglichen Lauf entfernt. Einträge zu Dateien, die in den Papierkorb verschoben wurden, bleiben, solange die Datei noch existiert – die App braucht sie, damit die Frist einer wiederhergestellten Datei neu beginnt. Wird ein Konto gelöscht, verschwinden auch die Einträge zu seinem persönlichen Ordner.",
         "On {date}, a run reached the limit of {limit} deletions per run. Nothing is deleted until you resume – check the log (status “Deleted”) and the rules first.": "Am {date} hat ein Lauf die Grenze von {limit} Löschungen pro Lauf erreicht. Bis zum Fortsetzen wird nichts gelöscht – vorher Protokoll (Status „Gelöscht“) und Regeln prüfen.",
         "Only files governed by the rule with this ID": "Nur Dateien, für die die Regel mit dieser ID gilt",
@@ -406,7 +431,8 @@ OC.L10N.register(
         "Tags are switched off (setting tags_enabled).": "Tags sind ausgeschaltet (Einstellung tags_enabled).",
         "The date is a forecast: if the rule changes or the file is moved, it changes too. Deleted files go to the trash bin.": "Das Datum ist eine Prognose: Ändert sich die Regel oder wird die Datei verschoben, ändert es sich mit. Gelöschte Dateien kommen in den Papierkorb.",
         "The files of this account (account “{account}”) count as shared storage: the default rule applies unless a folder rule takes effect. Deleted files end up in the trash of this account.": "Die Dateien dieses Kontos (Konto „{account}“) gelten als gemeinsame Ablage: Es gilt die Standardregel, sofern keine Ordnerregel greift. Gelöschte Dateien landen im Papierkorb dieses Kontos.",
-        "The owner is notified one day in advance.": "Der Besitzer wird einen Tag vorher benachrichtigt.",
+        "The Notifications app is disabled, nobody could be notified": "Die App „Benachrichtigungen“ ist deaktiviert, niemand konnte benachrichtigt werden",
+        "The people who worked on the files are notified one day before deletion.": "Die Personen, die an den Dateien gearbeitet haben, werden einen Tag vor dem Löschen benachrichtigt.",
         "The preview shows the": "Die Vorschau zeigt den",
         "The preview was aborted for time reasons and is incomplete.": "Die Vorschau wurde aus Zeitgründen abgebrochen und ist unvollständig.",
         "The rule applies to this level only – subfolders inherit from further up.": "Die Regel gilt nur für diese Ebene – Unterordner erben von weiter oben.",
@@ -445,10 +471,14 @@ OC.L10N.register(
         "Usage of the team folder unknown, quota set – not deleted": "Belegung des Team-Ordners unbekannt, Quota gesetzt – nicht gelöscht",
         "Weeks": "Wochen",
         "While deletion is halted, due files are not deleted either. When simulation mode is switched off for the first time, everything that has accumulated is due at once – set the limit above that number (see the simulation log) or resume deletion after checking.": "Solange das Löschen angehalten ist, werden auch fällige Dateien nicht gelöscht. Beim ersten Ausschalten des Simulationsmodus ist alles Aufgelaufene auf einmal fällig – die Grenze darüber ansetzen (siehe Simulationsprotokoll) oder das Löschen nach Prüfung fortsetzen.",
+        "With a period of 1 day the people who worked on the files are notified on the first run, so files stay at least one day after that.": "Bei einer Frist von 1 Tag werden die Personen, die an den Dateien gearbeitet haben, schon beim ersten Lauf benachrichtigt, die Dateien bleiben danach noch mindestens einen Tag.",
         "Workspace account": "Arbeitsbereich-Konto",
         "would delete": "würde löschen",
         "Would delete": "Würde löschen",
         "Would delete – superseded": "Würde löschen – überholt",
-        "would delete (superseded)": "würde löschen (überholt)"
+        "would delete (superseded)": "würde löschen (überholt)",
+        "would notify": "würde benachrichtigen",
+        "Would notify": "Würde benachrichtigen",
+        "Would notify: %s": "Würde benachrichtigen: %s"
     },
 "nplurals=2; plural=(n != 1);");

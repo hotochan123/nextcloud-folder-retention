@@ -5,7 +5,7 @@ import { after, before, describe, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { register, unregister } from '@nextcloud/l10n'
-import { baseName, categoryOf, countChips, effectText, formatDay, groupUpcoming, localDay, periodLabel, sourceLabel, sourceText, unblockPayload, unusualSource } from './format.js'
+import { accountIdLabel, baseName, categoryOf, countChips, effectText, formatDay, groupUpcoming, localDay, messageParts, periodLabel, sourceLabel, sourceText, unblockPayload, unusualSource } from './format.js'
 
 const de = JSON.parse(readFileSync(new URL('../l10n/.js-de.json', import.meta.url), 'utf8')).translations
 
@@ -25,7 +25,10 @@ describe('German (l10n/.js-de.json)', () => {
 
 	test('Dative in the plain-language text, nominative on the badge', () => {
 		const rule = { periodUnit: 'month', periodValue: 3, basis: 'created', notify: true }
-		assert.equal(effectText({ rule }), 'Dateien werden 3 Monaten nach Ablage in Nextcloud gelöscht. Der Besitzer wird einen Tag vorher benachrichtigt.')
+		assert.equal(effectText({ rule }), 'Dateien werden 3 Monaten nach Ablage in Nextcloud gelöscht. Die Personen, die an den Dateien gearbeitet haben, werden einen Tag vor dem Löschen benachrichtigt.')
+		// a 1-day rule says that its files stay a day after the notice
+		assert.equal(effectText({ rule: { ...rule, periodUnit: 'day', periodValue: 1 } }),
+			'Dateien werden 1 Tag nach Ablage in Nextcloud gelöscht. Bei einer Frist von 1 Tag werden die Personen, die an den Dateien gearbeitet haben, schon beim ersten Lauf benachrichtigt, die Dateien bleiben danach noch mindestens einen Tag.')
 		assert.equal(effectText({ rule: { ...rule, periodUnit: 'day', periodValue: 10, notify: false } }), 'Dateien werden 10 Tagen nach Ablage in Nextcloud gelöscht.')
 		assert.equal(periodLabel(rule), '3 Monate')
 		assert.equal(periodLabel({ periodUnit: 'day', periodValue: 1 }), '1 Tag')
@@ -59,6 +62,8 @@ describe('German (l10n/.js-de.json)', () => {
 		assert.equal(countChips({ deleted: 1, would_delete: 1, skipped: 0, error: 0 })[1].label, '1 würde gelöscht')
 		const old = countChips({ deleted: 0, would_delete: 0, superseded: 3, skipped: 0, error: 0 })
 		assert.deepEqual(old.map(c => [c.label, c.tone]), [['3 überholt', 'old']])
+		const notices = countChips({ deleted: 0, would_delete: 1, notified: 4, would_notify: 3, skipped: 0, error: 0 })
+		assert.deepEqual(notices.map(c => [c.label, c.tone]), [['1 würde gelöscht', 'sim'], ['4 benachrichtigt', 'skip'], ['3 würden benachrichtigt', 'skip']])
 	})
 })
 
@@ -66,7 +71,9 @@ describe('English (source strings, no translation loaded)', () => {
 	test('Plain-language text and badge', () => {
 		assert.equal(effectText({ rule: { periodUnit: 'month', periodValue: 1, basis: 'created' } }), 'Files are deleted 1 month after upload to Nextcloud.')
 		assert.equal(effectText({ rule: { periodUnit: 'week', periodValue: 2, basis: 'modified', notify: true } }),
-			'Files are deleted 2 weeks after their last modification. The owner is notified one day in advance.')
+			'Files are deleted 2 weeks after their last modification. The people who worked on the files are notified one day before deletion.')
+		assert.equal(effectText({ rule: { periodUnit: 'week', periodValue: 2, basis: 'modified', notify: false } }),
+			'Files are deleted 2 weeks after their last modification.')
 		assert.equal(periodLabel({ periodUnit: 'day', periodValue: 5 }), '5 days')
 		assert.equal(sourceLabel('upload'), 'upload to Nextcloud')
 	})
@@ -85,6 +92,8 @@ test('Log: file name and status group like LogSummary::category()', () => {
 	// only a simulated hit can be superseded
 	assert.equal(categoryOf('deleted', 1759650000), 'deleted')
 	assert.equal(categoryOf('skipped_locked'), 'skipped')
+	assert.equal(categoryOf('notified'), 'notified')
+	assert.equal(categoryOf('would_notify'), 'would_notify')
 	assert.equal(categoryOf('deleted_final'), 'error')
 	assert.equal(categoryOf('something_new'), 'error')
 	assert.equal(baseName('Team/Drafts/a.txt'), 'a.txt')
@@ -122,4 +131,57 @@ test('upcoming deletions: already due first, then by day; folders by area and pa
 	assert.deepEqual(groups[2].folders.map(f => [f.folder, f.total, f.size]), [['Team/Folder 2', 2, 12], ['Team/Folder 10', 1, 10]], 'natural order')
 	assert.equal(localDay(at('2026-10-09', '23')), '2026-10-09')
 	assert.deepEqual(groupUpcoming([]), [])
+})
+
+const HEX = 'a3f9e1b2c4d5e6f708192a3b4c5d6e7f'
+
+test('messageParts: every occurrence of the account ID becomes its display name', () => {
+	const msg = `In den Papierkorb verschoben über Konto ${HEX} (Papierkorb/Aktivität nennen ${HEX} als Löschenden; gelöscht hat folder_retention)`
+	const parts = messageParts(msg, { id: HEX, name: 'Anna Müller' })
+	assert.equal(parts.map(p => p.text).join(''), 'In den Papierkorb verschoben über Konto Anna Müller (Papierkorb/Aktivität nennen Anna Müller als Löschenden; gelöscht hat folder_retention)')
+	assert.deepEqual(parts.filter(p => p.accountId).map(p => p.accountId), [HEX, HEX])
+})
+
+test('messageParts: deleted account or no account leaves the message as it is', () => {
+	const msg = 'Moved to the trash bin via account gone (trash bin/activity name gone as the deleting user; folder_retention deleted it)'
+	assert.deepEqual(messageParts(msg, { id: 'gone', name: null }), [{ text: msg }])
+	assert.deepEqual(messageParts(msg, null), [{ text: msg }])
+	assert.deepEqual(messageParts(null, null), [])
+})
+
+test('messageParts: only whole occurrences – ID "in" does not touch "bin"', () => {
+	const parts = messageParts('Moved to the trash bin via account in (trash bin/activity name in as the deleting user)', { id: 'in', name: 'Ina' })
+	assert.equal(parts.map(p => p.text).join(''), 'Moved to the trash bin via account Ina (trash bin/activity name Ina as the deleting user)')
+})
+
+test('messageParts: a display name with markup stays text', () => {
+	const parts = messageParts('via account bob.', { id: 'bob', name: '<img src=x onerror=alert(1)>' })
+	assert.deepEqual(parts, [{ text: 'via account ' }, { text: '<img src=x onerror=alert(1)>', accountId: 'bob' }, { text: '.' }])
+})
+
+test('accountIdLabel in German', () => {
+	register('folder_retention', de)
+	try {
+		assert.equal(accountIdLabel(HEX), `Konto-ID: ${HEX}`)
+	} finally {
+		unregister('folder_retention')
+	}
+})
+
+test('groupUpcoming: folder groups show the display path and keep the account ID', () => {
+	const groups = groupUpcoming([
+		{ path: `Persönlich · ${HEX}/Docs/a.pdf`, displayPath: 'Persönlich · Anna Müller/Docs/a.pdf', accountId: HEX, root: 'r1', size: 1, expiresAt: 0, overdue: true },
+		{ path: 'Team/b.pdf', root: 'r2', size: 1, expiresAt: 0, overdue: true },
+	])
+	const [anna, team] = groups[0].folders
+	assert.equal(anna.displayFolder, 'Persönlich · Anna Müller/Docs')
+	assert.equal(anna.folder, `Persönlich · ${HEX}/Docs`)
+	assert.equal(anna.accountId, HEX)
+	assert.equal(team.displayFolder, 'Team')
+	assert.equal(team.accountId, null)
+})
+
+test('messageParts: a name two accounts share is shown with its shortened ID (label)', () => {
+	const parts = messageParts(`via account ${HEX}.`, { id: HEX, name: 'Anna Müller', label: 'Anna Müller (a3f9e1b2…)' })
+	assert.equal(parts.map(p => p.text).join(''), 'via account Anna Müller (a3f9e1b2…).')
 })

@@ -159,6 +159,21 @@ class ContentLanguage {
 		return $this->translator('en');
 	}
 
+	/**
+	 * Translators for every language a stored text may have been written in: the current
+	 * one, English and German (the German-only era). For recognising stored texts, never for
+	 * writing them. Keyed by language code.
+	 *
+	 * @return array<string, IL10N>
+	 */
+	public function storedLanguages(): array {
+		$out = [$this->code() => $this->l10n()];
+		foreach (['en', 'de'] as $lang) {
+			$out[$lang] ??= new FixedL10N($lang, $lang === 'en' ? [] : ($this->load($lang) ?? []), $this->factory->get(Application::APP_ID, 'en'));
+		}
+		return $out;
+	}
+
 	private function translator(string $lang): IL10N {
 		$translations = [];
 		if ($lang !== 'en') {

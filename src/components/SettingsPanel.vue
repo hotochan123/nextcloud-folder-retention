@@ -166,7 +166,7 @@ async function set(field, value) {
 <style scoped>
 .fr-hint {
 	margin: 0 0 12px;
-	color: var(--color-text-maxcontrast);
+	color: var(--muted);
 }
 
 .fr-hint--inline {
