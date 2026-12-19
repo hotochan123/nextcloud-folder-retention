@@ -23,16 +23,29 @@ describe('German (l10n/.js-de.json)', () => {
 		assert.equal(effectText(eff), 'Dateien werden 2 Wochen nach der letzten Änderung gelöscht.')
 	})
 
-	test('Dative in the plain-language text, nominative on the badge', () => {
+	test('Plain-language text with the notice, period label on the badge', () => {
 		const rule = { periodUnit: 'month', periodValue: 3, basis: 'created', notify: true }
-		assert.equal(effectText({ rule }), 'Dateien werden 3 Monaten nach Ablage in Nextcloud gelöscht. Die Personen, die an den Dateien gearbeitet haben, werden einen Tag vor dem Löschen benachrichtigt.')
+		assert.equal(effectText({ rule }), 'Dateien werden 3 Monate nach Ablage in Nextcloud gelöscht. Die Personen, die an den Dateien gearbeitet haben, werden einen Tag vor dem Löschen benachrichtigt.')
 		// a 1-day rule says that its files stay a day after the notice
 		assert.equal(effectText({ rule: { ...rule, periodUnit: 'day', periodValue: 1 } }),
 			'Dateien werden 1 Tag nach Ablage in Nextcloud gelöscht. Bei einer Frist von 1 Tag werden die Personen, die an den Dateien gearbeitet haben, schon beim ersten Lauf benachrichtigt, die Dateien bleiben danach noch mindestens einen Tag.')
-		assert.equal(effectText({ rule: { ...rule, periodUnit: 'day', periodValue: 10, notify: false } }), 'Dateien werden 10 Tagen nach Ablage in Nextcloud gelöscht.')
+		assert.equal(effectText({ rule: { ...rule, periodUnit: 'day', periodValue: 10, notify: false } }), 'Dateien werden 10 Tage nach Ablage in Nextcloud gelöscht.')
 		assert.equal(periodLabel(rule), '3 Monate')
 		assert.equal(periodLabel({ periodUnit: 'day', periodValue: 1 }), '1 Tag')
 		assert.equal(periodLabel({ periodUnit: 'never' }), 'Nie löschen')
+	})
+
+	test('Period sentence for 1 and 6 of each unit, as in the detail panel', () => {
+		const word = { day: ['Tag', 'Tage'], week: ['Woche', 'Wochen'], month: ['Monat', 'Monate'] }
+		const tail = { created: 'nach Ablage in Nextcloud', modified: 'nach der letzten Änderung' }
+		for (const unit of ['day', 'week', 'month']) {
+			for (const basis of ['created', 'modified']) {
+				for (const [value, w] of [[1, word[unit][0]], [6, word[unit][1]]]) {
+					const rule = { periodUnit: unit, periodValue: value, basis }
+					assert.equal(effectText({ rule }), `Dateien werden ${value} ${w} ${tail[basis]} gelöscht.`)
+				}
+			}
+		}
 	})
 
 	test('Never delete', () => {

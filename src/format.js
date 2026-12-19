@@ -24,8 +24,8 @@ export function isNever(rule) {
 }
 
 /**
- * Retention period sentence per unit and reference as its own plural text – in German the period
- * takes the dative ("2 Monaten", but "2 Wochen"), which cannot be derived from periodLabel().
+ * Retention period sentence per unit and reference as its own plural text, so each language words
+ * the whole sentence itself ("6 Monate nach Ablage") instead of inserting periodLabel().
  */
 function deletionSentence(rule) {
 	const v = Number(rule.periodValue)

@@ -50,7 +50,7 @@
 		</NcNoteCard>
 
 		<div v-else class="fr-layout">
-			<section class="fr-tree so-panel" aria-labelledby="fr-tree-title">
+			<section class="fr-tree so-panel" aria-labelledby="fr-tree-title" :style="periodStyle">
 				<div class="fr-tree__head so-panel__head">
 					<h3 id="fr-tree-title">
 						{{ t('folder_retention', 'Folders') }}
@@ -77,6 +77,10 @@
 				<div class="fr-tree__cols so-rubric" aria-hidden="true">
 					<span>{{ t('folder_retention', 'Folder') }}</span><span>{{ t('folder_retention', 'Period') }}</span><span>{{ t('folder_retention', 'Source') }}</span>
 				</div>
+				<!-- the widest period chip there can be, unseen: the Period column takes its width (rows and heads) -->
+				<div :ref="observeSizer" class="fr-tree__sizer" aria-hidden="true">
+					<RuleBadge v-for="(eff, i) in SIZER_CHIPS" :key="i" :eff="eff" />
+				</div>
 				<ul class="fr-tree__list" :aria-label="t('folder_retention', 'Folder tree')">
 					<TreeNode :node-key="DEFAULT_KEY" :depth="0" />
 				</ul>
@@ -91,7 +95,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { mdiArrowCollapseVertical, mdiArrowExpandVertical } from '@mdi/js'
 import NcButton from '@nextcloud/vue/components/NcButton'
 import NcIconSvgWrapper from '@nextcloud/vue/components/NcIconSvgWrapper'
@@ -99,6 +103,7 @@ import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import { showError, showSuccess } from '@nextcloud/dialogs'
 import TreeNode from './components/TreeNode.vue'
+import RuleBadge from './components/RuleBadge.vue'
 import DetailPanel from './components/DetailPanel.vue'
 import SettingsPanel from './components/SettingsPanel.vue'
 import LogPanel from './components/LogPanel.vue'
@@ -120,6 +125,30 @@ async function onExpandAll() {
 }
 
 onMounted(loadAll)
+
+/** One chip per label of the tree's Period column, each at the largest period the server allows (3650) */
+const SIZER_CHIPS = [
+	{ inactive: true },
+	{ isOwn: true, rule: { periodUnit: 'never' } },
+	...['day', 'week', 'month'].map(periodUnit => ({ isOwn: true, rule: { periodUnit, periodValue: 3650 } })),
+]
+const periodWidth = ref(0)
+const periodStyle = computed(() => periodWidth.value ? { '--fr-period': `${periodWidth.value}px` } : null)
+let sizerObserver = null
+
+/** Measure the unseen chips again whenever their width changes (web font loaded, zoom, theme) */
+function observeSizer(el) {
+	sizerObserver?.disconnect()
+	sizerObserver = null
+	if (!el || typeof ResizeObserver === 'undefined') {
+		return
+	}
+	sizerObserver = new ResizeObserver(() => {
+		periodWidth.value = Math.ceil(el.getBoundingClientRect().width)
+	})
+	sizerObserver.observe(el)
+}
+onBeforeUnmount(() => sizerObserver?.disconnect())
 
 /** Areas in which nothing is deleted anymore after a permanent deletion */
 const blocked = computed(() => state.settings.blockedRoots ?? [])
@@ -172,6 +201,7 @@ window.addEventListener('beforeunload', (e) => {
 
 <style scoped lang="scss">
 .fr-main {
+	container: fr-main / inline-size;
 	max-width: 1500px;
 	color: var(--fg);
 
@@ -210,18 +240,27 @@ window.addEventListener('beforeunload', (e) => {
 
 .fr-layout {
 	display: grid;
-	grid-template-columns: minmax(0, 1fr) minmax(320px, 420px);
+	// the tree keeps at least 480px for its folder names; the panel takes 320–420px of the rest
+	grid-template-columns: minmax(480px, 1fr) minmax(320px, 420px);
 	align-items: start;
 	gap: var(--space-6);
 
+	// never taller than the visible page: DetailPanel sets max-height and scrolls inside
 	&__detail {
 		position: sticky;
 		top: var(--space-3);
+		overflow-y: auto;
+		overscroll-behavior: contain;
 	}
 }
 
 .fr-tree {
+	// width of the Period column until the sizer below is measured
+	--fr-period: 9em;
+	position: relative;
 	min-width: 0;
+	// rows and column heads switch layout by the tree's own width (TreeNode.vue uses it too)
+	container: fr-tree / inline-size;
 
 	&__head {
 		h3 {
@@ -240,34 +279,70 @@ window.addEventListener('beforeunload', (e) => {
 	// column heads in rubric style, like a Soothing table head
 	&__cols {
 		display: grid;
-		grid-template-columns: minmax(0, 1fr) 9em 13em;
+		grid-template-columns: minmax(0, 1fr) var(--fr-period) 13em;
 		gap: var(--space-2);
 		padding: var(--space-2) var(--space-3) var(--space-2) 44px;
 		border-bottom: 1px solid var(--border);
 		background: var(--surface-warm);
+		// the grid keeps the rows' font size, so its em columns line up with theirs; only the labels are small
+		font-size: inherit;
+
+		span {
+			font-size: var(--text-sm);
+		}
 	}
 
 	&__list {
 		margin: 0;
 		padding: 0;
 	}
+
+	// all chips stacked in one cell: the box is as wide as the widest of them
+	&__sizer {
+		position: absolute;
+		top: 0;
+		left: 0;
+		display: grid;
+		width: max-content;
+		visibility: hidden;
+		pointer-events: none;
+
+		> * {
+			grid-area: 1 / 1;
+		}
+	}
 }
 
-@media (max-width: 1100px) {
+// narrow tree: the source moves under the folder name (TreeNode.vue), so its head is dropped
+@container fr-tree (max-width: 660px) {
+	.fr-tree__cols {
+		grid-template-columns: minmax(0, 1fr) var(--fr-period);
+
+		span:last-child {
+			display: none;
+		}
+	}
+}
+
+// panel beside the tree only while the tree keeps room for its folder names (at least 480px wide
+// next to a 320px panel); by the page's own width, so a closed navigation counts too
+@container fr-main (max-width: 823px) {
 	.fr-layout {
 		grid-template-columns: minmax(0, 1fr);
 
 		&__detail {
 			position: static;
+			overflow: hidden;
 		}
 	}
 }
 
+// phone: the chip stands under each folder name (TreeNode.vue), so only the Folder head is left
 @media (max-width: 700px) {
 	.fr-tree__cols {
-		grid-template-columns: minmax(0, 1fr) auto;
+		grid-template-columns: minmax(0, 1fr);
 
-		span:last-child {
+		span:not(:first-child) {
 			display: none;
 		}
 	}

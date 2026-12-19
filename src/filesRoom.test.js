@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { COMPACT_MIN, FULL_MIN, MINIMAL_MIN, cssString, roomFor, roomStyle } from './filesRoom.js'
+import { COMPACT_MIN, FULL_MIN, MINIMAL_MIN, cssString, roomFor, roomStyle, shortStyle } from './filesRoom.js'
 
 test('roomFor: steps at the limits', () => {
 	assert.equal(roomFor(FULL_MIN), 'full')
@@ -103,4 +103,27 @@ test('roomStyle: narrow keeps the clock icon without its text and hides the app 
 	assert.ok(!css.includes(`:root[data-folder-retention-room="narrow"] ${date},`))
 	assert.ok(css.includes(':root[data-folder-retention-room="narrow"] .files-list__system-tag[data-systemtag-name="Retention: 30 days"]'))
 	assert.ok(css.includes(':root[data-folder-retention-room="narrow"] .files-list__row-action-system-tags:has('))
+})
+
+test('shortStyle: one rule per file id, only in minimal, on the inline badge (job 686)', () => {
+	const css = shortStyle(new Map([[12, 'Due'], ['345', '27.12.']]))
+	const rules = css.split('\n').filter((l) => l.endsWith('::after {'))
+	assert.equal(rules.length, 2)
+	for (const rule of rules) {
+		assert.ok(rule.startsWith(':root[data-folder-retention-room="minimal"] [data-cy-files-list-row-fileid="'), rule)
+		assert.ok(rule.includes('.files-list__row-action--inline.files-list__row-action-folder_retention-deletion-date'), rule)
+	}
+	assert.ok(css.includes('[data-cy-files-list-row-fileid="12"]'))
+	assert.ok(css.includes('content: "27.12.";'))
+	for (const other of ['full', 'compact', 'narrow', 'tight']) {
+		assert.ok(!css.includes(`room="${other}"`), other)
+	}
+})
+
+test('shortStyle: escapes the text and drops ids that are not digits', () => {
+	const css = shortStyle([[1, 'a"b\\c'], ['1"] *', 'x'], ['', 'y'], [-3, 'z'], [7, ''], [8, null]])
+	assert.equal(css.split('\n').filter((l) => l.endsWith('::after {')).length, 1)
+	assert.ok(css.includes('content: "a\\"b\\\\c";'), css)
+	assert.equal(shortStyle(new Map()), '')
+	assert.equal(shortStyle(undefined), '')
 })

@@ -20,18 +20,22 @@
 					:title="tooltip"
 					:aria-current="selected ? 'true' : undefined"
 					@click="state.selected = nodeKey">
-					<!-- account roots wrap instead of being cut: the shortened ID that tells two equal names apart sits at the end -->
-					<span class="fr-name__text" :class="{ 'fr-name__text--wrap': isAccountRoot }">{{ label }}</span>
+					<!-- names wrap instead of being cut: what tells two folders apart often sits at the end (a year);
+						an account root is never cut, its shortened ID that tells two equal names apart is last -->
+					<!-- a break may follow each "_" (the browser breaks after spaces and hyphens by itself) -->
+					<span class="fr-name__text" :class="{ 'fr-name__text--whole': isAccountRoot }"><template v-for="(part, i) in labelParts" :key="i">{{ part }}<wbr v-if="i < labelParts.length - 1"></template></span>
 					<span v-if="dirty" class="fr-dirty" :title="t('folder_retention', 'Unsaved change')">
 						<span aria-hidden="true">●</span><span class="hidden-visually">{{ t('folder_retention', '(unsaved)') }}</span>
 					</span>
 				</button>
 				<span v-else class="fr-name fr-name--static">{{ label }}</span>
 			</div>
-			<div class="fr-row__badge">
+			<!-- on a phone the chip stands on its own line under the name: a tap there chooses the folder too -->
+			<div class="fr-row__badge" @click="selectable && (state.selected = nodeKey)">
 				<RuleBadge v-if="eff" :eff="eff" />
 			</div>
-			<div class="fr-row__source">
+			<!-- a tap on the source line (under the name in a narrow tree) chooses the folder too; keys use the name -->
+			<div class="fr-row__source" :title="source" @click="selectable && (state.selected = nodeKey)">
 				{{ source }}
 			</div>
 		</div>
@@ -79,12 +83,15 @@ const label = computed(() => {
 	return node.value?.name
 })
 
+/** The name in parts that each end after an underscore, so a long snake_case name can wrap there */
+const labelParts = computed(() => String(label.value ?? '').split(/(?<=_)/))
+
 /** Account roots: the full name (also for touch: the details show it as well) and the account ID; folders their path */
 const tooltip = computed(() => node.value?.isRoot && node.value.accountId
 	? `${label.value}\n${accountIdLabel(node.value.accountId)}`
 	: node.value?.displayPath ?? label.value)
 
-/** Root of an account (personal or workspace): its name wraps */
+/** Root of an account (personal or workspace): its name is never cut */
 const isAccountRoot = computed(() => !!(node.value?.isRoot && node.value.accountId))
 
 const icon = computed(() => {
@@ -137,16 +144,24 @@ function onToggle() {
 
 <style scoped lang="scss">
 .fr-node {
+	// indent per level of the tree (less on a phone, below)
+	--fr-indent: 20px;
 	list-style: none;
 }
 
-// Soothing register row: hairline above, flat; selection = accent tint + 2px inset edge
+// Soothing register row: hairline above, flat; selection = accent tint + 2px inset edge.
+// The row's first line is one box of --fr-box (32px, a finger's 44px on touch) in the middle of a
+// --so-row high row: chevron, icon, the name's first line, the period chip and the source sit on its
+// middle; a name that wraps adds lines below it (L2).
 .fr-row {
+	--fr-box: 32px;
 	display: grid;
-	grid-template-columns: minmax(0, 1fr) 9em 13em;
-	align-items: center;
+	// --fr-period (App.vue): as wide as the widest period chip, the same in the column heads
+	grid-template-columns: minmax(0, 1fr) var(--fr-period) 13em;
+	align-items: start;
 	gap: var(--space-2);
 	min-height: var(--so-row);
+	padding-block: calc((var(--so-row) - var(--fr-box)) / 2);
 	padding-inline-end: var(--space-3);
 	border-top: 1px solid var(--border-soft);
 	transition: background var(--motion-fast) var(--ease-standard);
@@ -162,16 +177,35 @@ function onToggle() {
 
 	&__main {
 		display: flex;
-		align-items: center;
+		align-items: flex-start;
 		gap: var(--space-1);
 		min-width: 0;
-		padding-inline-start: calc(var(--depth) * 20px);
+		padding-inline-start: calc(var(--depth) * var(--fr-indent));
+	}
+
+	&__badge {
+		display: flex;
+		align-items: center;
+		min-height: var(--fr-box);
+
+		// every chip as wide as the column: the widest one there can be (App.vue; not on a phone, below)
+		:deep(.fr-badge) {
+			width: 100%;
+		}
+
+		@media (max-width: 700px) {
+			:deep(.fr-badge) {
+				width: auto;
+			}
+		}
 	}
 
 	&__source {
+		overflow: hidden;
+		// one line in the middle of the first line's box
+		line-height: var(--fr-box);
 		color: var(--muted);
 		font-size: var(--text-sm);
-		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
 	}
@@ -182,16 +216,24 @@ function onToggle() {
 	border-top: 0;
 }
 
-// .so-reset-btn takes NC core's button look away; the row selector outranks its guard
-.fr-row .fr-chevron {
+// .so-reset-btn takes NC core's button look away; its guard is (0,2,1), these selectors outrank it
+.fr-row .fr-row__main .fr-chevron {
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
 	flex: 0 0 32px;
 	width: 32px;
 	height: 32px;
+	margin-block: calc((var(--fr-box) - 32px) / 2);
 	border-radius: var(--radius-sm);
 	color: var(--muted);
+
+	// the icon wrapper is a block with a text line box: the glyph sat 4px above the button's middle
+	:deep(.icon-vue) {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+	}
 
 	:deep(svg) {
 		transition: transform var(--motion-fast) var(--ease-standard);
@@ -211,35 +253,47 @@ function onToggle() {
 	color: var(--fg);
 }
 
-.fr-icon {
+// .fr-row .fr-row__main outranks NcIconSvgWrapper's .icon-vue: its min-height (34px, the clickable area)
+// made the box 2px taller than --fr-box and set the folder 1px below the chevron and the name
+.fr-row .fr-row__main .fr-icon {
 	flex: 0 0 auto;
+	align-self: flex-start;
+	height: var(--fr-box);
+	min-height: 0;
 	color: var(--muted);
 }
 
-.fr-row .fr-name {
+// the name is the row's target: as tall as the first line's box (a finger's 44px and more on touch)
+.fr-row .fr-row__main .fr-name {
 	display: flex;
 	flex: 1 1 auto;
-	align-items: center;
+	align-items: flex-start;
 	gap: 6px;
 	min-width: 0;
 	max-width: 100%;
-	min-height: 32px;
-	padding: 0 6px;
+	min-height: var(--fr-box);
+	// a wrapped name keeps its first line where a one-line name sits
+	padding: calc((var(--fr-box) - 20px) / 2) 6px;
 	border-radius: var(--radius-sm);
 	color: var(--fg);
 	text-align: start;
 
+	// wrap first, "…" only after three lines (L2); the whole path is in the title and in the panel head
 	&__text {
+		display: -webkit-box;
 		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
+		-webkit-box-orient: vertical;
+		-webkit-line-clamp: 3;
+		line-clamp: 3;
+		line-height: 20px;
+		white-space: normal;
+		// only a word longer than the line is split; the others wrap between words (no hyphens: auto)
+		overflow-wrap: break-word;
 	}
 
-	// account names wrap instead of being cut (L2): "Personal · " and the shortened ID stay readable
-	&__text--wrap {
-		white-space: normal;
-		overflow-wrap: break-word;
-		padding-block: 4px;
+	&__text--whole {
+		-webkit-line-clamp: unset;
+		line-clamp: none;
 	}
 
 	&[aria-current='true'] {
@@ -252,9 +306,20 @@ function onToggle() {
 	}
 }
 
+.fr-row__source {
+	cursor: pointer;
+}
+
+@media (pointer: coarse) {
+	.fr-row {
+		--fr-box: var(--so-target);
+	}
+}
+
 .fr-dirty {
 	color: var(--so-warn-text);
 	font-size: 0.8em;
+	line-height: 20px;
 }
 
 .fr-children {
@@ -265,16 +330,65 @@ function onToggle() {
 .fr-empty {
 	list-style: none;
 	min-height: 32px;
-	padding-inline-start: calc(var(--depth) * 20px + 60px);
+	padding-inline-start: calc(var(--depth) * var(--fr-indent) + 60px);
 	border-top: 1px solid var(--border-soft);
 	color: var(--muted);
 	font-size: var(--text-sm);
 	line-height: 32px;
 }
 
-@media (max-width: 700px) {
+// narrow tree (beside the detail panel): the source becomes a second, quiet line under the name,
+// aligned with the name's text, so the name keeps its room (L2, L3)
+@container fr-tree (max-width: 660px) {
 	.fr-row {
-		grid-template-columns: minmax(0, 1fr) auto;
+		grid-template-columns: minmax(0, 1fr) var(--fr-period);
+		grid-template-areas: 'main badge' 'source badge';
+		row-gap: 0;
+		padding-bottom: 0;
+
+		&__main {
+			grid-area: main;
+		}
+
+		&__badge {
+			grid-area: badge;
+		}
+
+		&__source {
+			grid-area: source;
+			// depth indent + chevron 32px + icon box 34px + two gaps 4px + the name's own padding 6px
+			padding-inline-start: calc(var(--depth) * var(--fr-indent) + 80px);
+			padding-bottom: var(--space-1);
+			line-height: 1.3;
+		}
+	}
+}
+
+// phone: the chip moves onto a line of its own under the name, aligned with the name's text, and the
+// levels indent less, so a name on level 3 or 4 keeps some 230px (L2, L3)
+@media (max-width: 700px) {
+	.fr-node {
+		--fr-indent: 12px;
+	}
+
+	.fr-row {
+		grid-template-columns: minmax(0, 1fr);
+		grid-template-areas: 'main' 'badge';
+		row-gap: 0;
+		padding-bottom: 0;
+
+		&__main {
+			grid-area: main;
+		}
+
+		&__badge {
+			grid-area: badge;
+			min-height: 0;
+			// depth indent + chevron 32px + icon box 34px + two gaps 4px + the name's own padding 6px
+			padding-inline-start: calc(var(--depth) * var(--fr-indent) + 80px);
+			padding-bottom: var(--space-1);
+			cursor: pointer;
+		}
 
 		&__source {
 			display: none;

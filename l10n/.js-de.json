@@ -103,7 +103,6 @@
 		"Skipped – locked": "Übersprungen – gesperrt",
 		"Skipped – changed": "Übersprungen – geändert",
 		"Permanently deleted – trash bypassed": "Endgültig gelöscht – Papierkorb umgangen",
-		"Affected files · {title}": "Betroffene Dateien · {title}",
 		"Time span": "Zeitraum",
 		"Already due": "Bereits fällig",
 		"Next day": "Nächster Tag",
@@ -193,11 +192,11 @@
 		],
 		"_Files are deleted %n day after their last modification._::_Files are deleted %n days after their last modification._": [
 			"Dateien werden %n Tag nach der letzten Änderung gelöscht.",
-			"Dateien werden %n Tagen nach der letzten Änderung gelöscht."
+			"Dateien werden %n Tage nach der letzten Änderung gelöscht."
 		],
 		"_Files are deleted %n day after upload to Nextcloud._::_Files are deleted %n days after upload to Nextcloud._": [
 			"Dateien werden %n Tag nach Ablage in Nextcloud gelöscht.",
-			"Dateien werden %n Tagen nach Ablage in Nextcloud gelöscht."
+			"Dateien werden %n Tage nach Ablage in Nextcloud gelöscht."
 		],
 		"_Files are deleted %n week after their last modification._::_Files are deleted %n weeks after their last modification._": [
 			"Dateien werden %n Woche nach der letzten Änderung gelöscht.",
@@ -209,11 +208,11 @@
 		],
 		"_Files are deleted %n month after their last modification._::_Files are deleted %n months after their last modification._": [
 			"Dateien werden %n Monat nach der letzten Änderung gelöscht.",
-			"Dateien werden %n Monaten nach der letzten Änderung gelöscht."
+			"Dateien werden %n Monate nach der letzten Änderung gelöscht."
 		],
 		"_Files are deleted %n month after upload to Nextcloud._::_Files are deleted %n months after upload to Nextcloud._": [
 			"Dateien werden %n Monat nach Ablage in Nextcloud gelöscht.",
-			"Dateien werden %n Monaten nach Ablage in Nextcloud gelöscht."
+			"Dateien werden %n Monate nach Ablage in Nextcloud gelöscht."
 		],
 		"log.csv": "protokoll.csv",
 		"Deleted files and – in simulation mode – files that would be deleted, by day and folder. A simulated hit is recorded once per file and rule.": "Gelöschte Dateien und – im Simulationsmodus – Dateien, die gelöscht würden, nach Tag und Ordner. Ein simulierter Treffer wird je Datei und Regel einmal eingetragen.",
@@ -317,6 +316,7 @@
 		"Show the deletion date in the Files app": "Löschdatum in der Dateien-App anzeigen",
 		"Files with a deletion date get a badge next to their name, and the sidebar gets a “Deletion” tab with date, rule and reference date. Every account sees this for the files it can access. The date is a forecast computed from the folder rules.": "Dateien mit Löschdatum bekommen ein Kennzeichen neben dem Namen, die Seitenleiste einen Reiter „Löschung“ mit Datum, Regel und Bezugsdatum. Jedes Konto sieht das für die Dateien, auf die es Zugriff hat. Das Datum ist eine Prognose aus den Ordnerregeln.",
 		"Due": "Fällig",
+		"{days} d": "{days} T.",
 		"_in %n day_::_in %n days_": [
 			"in %n Tag",
 			"in %n Tagen"
@@ -333,6 +333,7 @@
 		"_%n would be notified_::_%n would be notified_": [
 			"%n würde benachrichtigt",
 			"%n würden benachrichtigt"
-		]
+		],
+		"Affected files": "Betroffene Dateien"
 	}
 }

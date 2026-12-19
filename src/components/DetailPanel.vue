@@ -1,5 +1,11 @@
 <template>
-	<section class="fr-detail so-panel" aria-labelledby="fr-detail-title">
+	<section ref="root"
+		class="fr-detail so-panel"
+		:class="{ 'fr-detail--pinned': pinned }"
+		aria-labelledby="fr-detail-title"
+		@scroll.passive="measure"
+		@pointerdown="press"
+		@focusin="revealFocus">
 		<header class="fr-detail__head">
 			<h3 id="fr-detail-title">
 				{{ title }}
@@ -169,8 +175,8 @@
 			<strong>{{ t('folder_retention', 'Not saved:') }}</strong> {{ saveError }}
 		</NcNoteCard>
 
-		<div class="fr-actions">
-			<NcButton variant="secondary" @click="previewOpen = true">
+		<div class="fr-actions" :class="{ 'fr-actions--more': more }">
+			<NcButton ref="previewButton" variant="secondary" @click="previewOpen = true">
 				{{ t('folder_retention', 'Show affected files') }}
 			</NcButton>
 			<NcButton v-if="dirty" variant="tertiary" @click="discard(key)">
@@ -190,12 +196,12 @@
 			:node-key="key"
 			:title="title"
 			:dirty="dirty"
-			@close="previewOpen = false" />
+			@close="closePreview" />
 	</section>
 </template>
 
 <script setup>
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, onUpdated, ref, watch } from 'vue'
 import NcButton from '@nextcloud/vue/components/NcButton'
 import NcCheckboxRadioSwitch from '@nextcloud/vue/components/NcCheckboxRadioSwitch'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
@@ -209,6 +215,7 @@ import {
 } from '../store.js'
 import { accountIdLabel, effectText, isNever, periodLabel } from '../format.js'
 import { locale, t } from '../l10n.js'
+import { panelMaxHeight } from '../panelHeight.js'
 
 const PRESETS = [
 	{ id: 'inherit' },
@@ -238,6 +245,13 @@ const dirty = computed(() => isDirty(key.value))
 const hasChildren = computed(() => (node.value?.childCount ?? 0) > 0)
 const presets = computed(() => isDefault.value ? PRESETS.filter(p => p.id !== 'inherit') : PRESETS)
 const previewOpen = ref(false)
+const previewButton = ref(null)
+/** Close the preview and give the focus back to its button, so Enter opens it again (the dialog leaves it on the page) */
+async function closePreview() {
+	previewOpen.value = false
+	await nextTick()
+	previewButton.value?.$el?.focus({ preventScroll: true })
+}
 
 const title = computed(() => isPersonalDefault.value
 	? t('folder_retention', 'Default rule · personal folders')
@@ -324,9 +338,121 @@ function select(k) {
 	state.selected = k
 }
 
+/*
+ * Pinned panel (wide layout, App.vue makes it sticky): it never reaches past the visible part of the
+ * page's scroll area, also while the page is at the top and the panel starts lower (panelHeight.js),
+ * it scrolls inside instead, its action bar stays at its bottom and casts a shadow
+ * while more content follows below (also where the system hides scroll bars).
+ */
+const root = ref(null)
+const pinned = ref(false)
+const more = ref(false)
+
+/** the nearest ancestor that scrolls vertically, null for the document */
+function scroller(el) {
+	for (let p = el.parentElement; p && p !== document.body && p !== document.documentElement; p = p.parentElement) {
+		if (/(auto|scroll)/.test(getComputedStyle(p).overflowY)) {
+			return p
+		}
+	}
+	return null
+}
+
+function measure() {
+	const el = root.value
+	if (!el) {
+		return
+	}
+	const css = getComputedStyle(el)
+	pinned.value = css.position === 'sticky'
+	if (!pinned.value) {
+		el.style.maxHeight = ''
+		more.value = false
+		return
+	}
+	const box = scroller(el)
+	const r = box ? box.getBoundingClientRect() : { top: 0, bottom: window.innerHeight }
+	// from where the panel starts now: lower than where it sticks while the page is still at the top
+	const height = `${panelMaxHeight({
+		areaTop: Math.max(r.top, 0),
+		areaBottom: r.bottom,
+		panelTop: el.getBoundingClientRect().top,
+		innerHeight: window.innerHeight,
+		gap: parseFloat(css.top) || 0,
+	})}px`
+	if (el.style.maxHeight !== height) {
+		el.style.maxHeight = height
+	}
+	// a field the browser scrolls to (focus, find) stops above the bar, not behind it
+	el.style.scrollPaddingBottom = `${el.querySelector('.fr-actions')?.offsetHeight ?? 0}px`
+	more.value = el.scrollTop + el.clientHeight < el.scrollHeight - 1
+}
+
+// a mouse button, pen or finger is down on the panel: focus then comes from a click, not the keyboard
+let pointerDown = false
+function press() {
+	pointerDown = true
+}
+function release() {
+	pointerDown = false
+}
+
+/**
+ * Keyboard focus inside the pinned panel: bring the focused control (for a switch its whole row, its
+ * input is invisible and the browser may not scroll to it) fully above the action bar. Never for focus
+ * from a click or tap: the browser focuses on mousedown, and a scroll before mouseup would make the
+ * click land elsewhere and do nothing.
+ */
+function revealFocus(e) {
+	const el = root.value
+	if (!pinned.value || !el || pointerDown || !e.target.matches(':focus-visible') || e.target.closest('.fr-actions')) {
+		return
+	}
+	requestAnimationFrame(() => {
+		const shown = e.target.closest('.checkbox-radio-switch') ?? e.target
+		const r = shown.getBoundingClientRect()
+		const top = el.getBoundingClientRect().top
+		const bottom = el.querySelector('.fr-actions').getBoundingClientRect().top
+		if (r.bottom > bottom) {
+			el.scrollTop += r.bottom - bottom + 8
+		} else if (r.top < top) {
+			el.scrollTop -= top - r.top + 8
+		}
+	})
+}
+
+let observer = null
+// the page's scroll area: while it scrolls, the pinned panel moves up to where it sticks and grows with it
+let area = null
+onMounted(() => {
+	observer = new ResizeObserver(() => measure())
+	observer.observe(root.value)
+	// measured right in the handler, not a frame later: the panel's bottom edge stays still while the page scrolls
+	area = scroller(root.value) ?? window
+	area.addEventListener('scroll', measure, { passive: true })
+	window.addEventListener('resize', measure)
+	window.addEventListener('pointerup', release, true)
+	window.addEventListener('pointercancel', release, true)
+	measure()
+})
+onBeforeUnmount(() => {
+	observer?.disconnect()
+	area?.removeEventListener('scroll', measure, { passive: true })
+	window.removeEventListener('resize', measure)
+	window.removeEventListener('pointerup', release, true)
+	window.removeEventListener('pointercancel', release, true)
+})
+// content that grows past the height limit leaves the panel's box unchanged: re-measure after each render
+onUpdated(() => measure())
+
 // Load the subtree so that counts and exceptions can be computed live
 watch(key, async (k) => {
 	previewOpen.value = false
+	if (root.value) {
+		// a newly selected folder starts at its name
+		root.value.scrollTop = 0
+		nextTick(measure)
+	}
 	if (!isDefaultKey(k) && (state.nodes[k]?.childCount ?? 0) > 0) {
 		try {
 			await loadSubtree(k)
@@ -578,6 +704,21 @@ async function onSave() {
 	padding: var(--space-2) var(--space-4);
 	border-top: 1px solid var(--border);
 	background: var(--surface-warm);
+}
+
+// pinned panel: the bar stays at the bottom of the panel's own scroll area
+.fr-detail--pinned .fr-actions {
+	position: sticky;
+	// the scroll area ends at the panel padding; the bar sits flush with the panel edge like unpinned
+	bottom: calc(-1 * var(--space-4));
+	z-index: 1;
+	transition: box-shadow 0.15s ease;
+}
+
+// more content below the bar: a soft shadow over it and a stronger edge, visible in light and dark
+.fr-detail--pinned .fr-actions--more {
+	border-top-color: var(--so-rule);
+	box-shadow: 0 -12px 14px -10px rgba(var(--color-box-shadow-rgb), 0.45);
 }
 
 // NcNoteCard brings its own outer margin; the panel gap does the spacing

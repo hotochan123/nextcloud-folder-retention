@@ -1,12 +1,17 @@
 <template>
-	<NcDialog :name="t('folder_retention', 'Affected files · {title}', { title })"
+	<!-- the dialog's head is one line beside the close button: the folder name goes into the content, where it wraps -->
+	<NcDialog :name="t('folder_retention', 'Affected files')"
 		size="large"
 		:open="true"
 		@update:open="(v) => !v && emit('close')">
 		<div class="fr-preview">
+			<p class="fr-preview__folder">
+				{{ isDefaultKey(nodeKey) ? title : t('folder_retention', 'Folder “{name}”', { name: title }) }}
+			</p>
 			<div class="fr-preview__bar">
 				<label for="fr-preview-days">{{ t('folder_retention', 'Time span') }}</label>
-				<select id="fr-preview-days" v-model.number="days">
+				<!-- Nextcloud's hotkeys ignore keys typed into a form field: Esc on this select (focused when the dialog opens) would never close the dialog -->
+				<select id="fr-preview-days" v-model.number="days" @keydown.esc="emit('close')">
 					<option :value="0">
 						{{ t('folder_retention', 'Already due') }}
 					</option>
@@ -79,7 +84,7 @@
 							</tr>
 						</thead>
 						<tbody>
-							<tr v-for="item in result.items" :key="item.fileId">
+							<tr v-for="item in result.items" :key="item.fileId" :data-file-id="item.fileId">
 								<td class="fr-path">
 									{{ item.displayPath ?? item.path }}
 								</td>
@@ -103,6 +108,38 @@
 						</tbody>
 					</table>
 				</div>
+				<!-- a dialog narrower than the table: one card per file, nothing scrolls sideways (the table above is hidden there) -->
+				<ul v-if="result.items.length" class="fr-cards" :aria-label="t('folder_retention', 'Files that would be deleted')">
+					<li v-for="item in result.items"
+						:key="item.fileId"
+						class="fr-card"
+						:data-file-id="item.fileId">
+						<p class="fr-card__path">
+							{{ item.displayPath ?? item.path }}
+						</p>
+						<dl class="fr-card__facts so-kv">
+							<dt>{{ t('folder_retention', 'Rule') }}</dt>
+							<dd>
+								{{ item.ruleLabel }}
+								<span class="fr-muted fr-source">{{ t('folder_retention', 'from {source}', { source: item.ruleSource }) }}</span>
+							</dd>
+							<dt>{{ t('folder_retention', 'Reference date') }}</dt>
+							<dd>
+								<span class="so-num">{{ formatDate(item.referenceDate) }}</span>
+								<span class="fr-muted fr-source">({{ sourceLabel(item.referenceSource) }})</span>
+							</dd>
+							<dt>{{ t('folder_retention', 'Deletion from') }}</dt>
+							<dd>
+								<span v-if="item.overdue" class="so-chip so-chip--warn">{{ t('folder_retention', 'due') }}</span>
+								<span v-else class="so-num">{{ formatDate(item.expiresAt) }}</span>
+							</dd>
+							<dt>{{ t('folder_retention', 'Size') }}</dt>
+							<dd class="so-num">
+								{{ formatSize(item.size) }}
+							</dd>
+						</dl>
+					</li>
+				</ul>
 			</template>
 		</div>
 	</NcDialog>
@@ -182,11 +219,20 @@ watch(days, async (d) => {
 
 <style scoped lang="scss">
 .fr-preview {
+	// the cards below switch on by the dialog's own width, not the window's
+	container: fr-preview / inline-size;
 	display: flex;
 	flex-direction: column;
 	gap: var(--space-3);
 	padding-bottom: var(--space-3);
 	color: var(--fg);
+
+	&__folder {
+		margin: 0;
+		color: var(--fg);
+		// a long name wraps as often as it needs, never under the close button or the time span row
+		overflow-wrap: anywhere;
+	}
 
 	&__bar {
 		display: flex;
@@ -260,5 +306,54 @@ watch(days, async (d) => {
 /* figures in mono, the column head stays in the rubric font */
 th.so-col-num {
 	font-family: var(--font-body);
+}
+
+/* narrow dialog: one card per file instead of the table */
+.fr-cards {
+	display: none;
+	flex-direction: column;
+	gap: var(--space-2);
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.fr-card {
+	min-width: 0;
+	padding: var(--space-2) var(--space-3);
+	border: 1px solid var(--border);
+	border-radius: var(--radius-md);
+
+	&__path {
+		margin: 0 0 var(--space-2);
+		font-weight: 600;
+		overflow-wrap: anywhere;
+	}
+
+	// the key/value list of the app (.so-kv); the value column may shrink so a long value wraps
+	&__facts {
+		grid-template-columns: max-content minmax(0, 1fr);
+
+		dt {
+			text-align: start;
+		}
+
+		dd {
+			min-width: 0;
+			overflow-wrap: anywhere;
+		}
+	}
+}
+
+// the table needs 640 px plus its frame: wherever the dialog is narrower (phones, a narrow window, split
+// screen), every file is a card, so nothing scrolls sideways at any window width
+@container fr-preview (max-width: 700px) {
+	.fr-table-wrap {
+		display: none;
+	}
+
+	.fr-cards {
+		display: flex;
+	}
 }
 </style>

@@ -274,6 +274,17 @@ for p in "${PROJECTS[@]}"; do
 	put "E2E-$p/Long/brief.txt" $((5 * DAY))
 	rule30 "E2E-$p/Long"
 done
+# E20: per project folders whose long names differ only at the end (a year) and one of 131 characters,
+# under E2E-<p>; E21: a snake_case name and one word longer than a phone's line;
+# no files, no rule (the other cases count rules and files, not folders)
+LONG_NAMES=("Archiv Kundenkorrespondenz Jahrgang 2023" "Archiv Kundenkorrespondenz Jahrgang 2024"
+	"Projektunterlagen der Abteilung Öffentlichkeitsarbeit für die Neugestaltung des Kundenportals mit Entwürfen, Freigaben und Übergabe"
+	"Steuerunterlagen_Belege_Quartalsabschluss_2025" "Donaudampfschifffahrtsgesellschaftskapitänsmützensammlung")
+for p in "${PROJECTS[@]}"; do
+	for name in "${LONG_NAMES[@]}"; do
+		curl -s -o /dev/null -u "alice:$USER_PASS" -X MKCOL "$(dav "E2E-$p")/$(jq -rn --arg n "$name" '$n | @uri')"
+	done
+done
 occ config:app:set folder_retention tags_enabled --value=true --type=boolean >/dev/null
 occ folder_retention:tags >/dev/null
 # a foreign tag on brief.txt stays in the row whatever the width. Created after the app's tags on

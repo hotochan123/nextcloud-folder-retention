@@ -326,9 +326,12 @@ button.so-reset-btn:not(.button-vue, [class^=vs__]):is(:hover, :focus, :active, 
 .so-seg--grid > :last-child:nth-child(3n+1) { grid-column: span 3; }
 
 /* ─── Tabs ──────────────────────────────────────────────────────────── */
-.so-tabs { display: flex; gap: var(--space-6); border-bottom: 1px solid var(--border); overflow-x: auto; }
+/* The baseline is an inset shadow, not a border: with overflow-x: auto the tablist clips at its
+ * padding box, so tabs pulled 1px over a bottom border lost their last pixel row. The tab's 2px
+ * underline paints over the inset line, as before. */
+.so-tabs { display: flex; gap: var(--space-6); box-shadow: inset 0 -1px 0 var(--border); overflow-x: auto; }
 .so-tabs > button {
-  appearance: none; margin: 0 0 -1px; padding: var(--space-2) 0; min-height: 40px;
+  appearance: none; margin: 0; padding: var(--space-2) 0; min-height: 40px;
   background: none; border: 0; border-radius: 0; box-shadow: none;
   border-bottom: 2px solid transparent;
   font: inherit; font-size: var(--text-sm); color: var(--muted); cursor: pointer; white-space: nowrap;

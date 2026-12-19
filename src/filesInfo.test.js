@@ -53,6 +53,31 @@ describe('badge (English source)', () => {
 		assert.doesNotMatch(later, /\d{4}/, 'same year: no year in the badge')
 		assert.match(badge(file({ expiresAt: NOW + 400 * DAY }), NOW).text, /\d{4}/)
 	})
+	test('short text for a narrow list with the sidebar open (job 686)', () => {
+		assert.equal(badge(file({ expiresAt: NOW }), NOW).short, 'Due')
+		assert.equal(badge(file({ expiresAt: NOW + 1 }), NOW).short, '1 d')
+		assert.equal(badge(file({ expiresAt: NOW + 3 * DAY }), NOW).short, '3 d')
+		assert.equal(badge(file({ expiresAt: NOW + 7 * DAY }), NOW).short, '7 d')
+		// later this year: day and month as numbers, no month name, no year
+		const later = badge(file({ expiresAt: NOW + 8 * DAY }), NOW)
+		const day = String(new Date((NOW + 8 * DAY) * 1000).getDate())
+		assert.match(later.short, /^[\d./\- ]+$/)
+		assert.ok(later.short.includes(day), later.short)
+		assert.ok(later.short.length < later.text.length + 1, later.short)
+		assert.doesNotMatch(later.short, /\d{4}/)
+		// another year: with a two-digit year, still no month name
+		const next = badge(file({ expiresAt: NOW + 400 * DAY }), NOW).short
+		assert.match(next, /^[\d./\- ]+$/)
+		assert.ok(next.includes(String(new Date((NOW + 400 * DAY) * 1000).getFullYear() % 100).padStart(2, '0')), next)
+		assert.doesNotMatch(next, /\d{4}/)
+		// across new year, within the next 365 days: still without the year
+		const dec = Date.UTC(2026, 11, 18, 12) / 1000
+		const jan = badge(file({ expiresAt: dec + 25 * DAY }), dec).short
+		assert.match(jan, /^[\d./\- ]+$/)
+		assert.ok(jan.length <= 5, jan)
+		assert.ok(badge(file({ expiresAt: dec + 364 * DAY }), dec).short.length <= 5)
+		assert.ok(badge(file({ expiresAt: dec + 366 * DAY }), dec).short.length >= 6)
+	})
 	test('tooltip names the rule and why nothing is deleted', () => {
 		const title = badge(file({ simulation: true, halted: true }), NOW).title
 		assert.match(title, /folder rule “1 month”/)
@@ -101,6 +126,9 @@ describe('German (l10n/.js-de.json)', () => {
 		assert.equal(badge(file({ expiresAt: NOW }), NOW).text, 'Fällig')
 		assert.equal(badge(file({ expiresAt: NOW + 3 * DAY }), NOW).text, 'in 3 Tagen')
 		assert.equal(badge(file({ expiresAt: NOW + DAY }), NOW).text, 'in 1 Tag')
+		assert.equal(badge(file({ expiresAt: NOW }), NOW).short, 'Fällig')
+		assert.equal(badge(file({ expiresAt: NOW + DAY }), NOW).short, '1 T.')
+		assert.equal(badge(file({ expiresAt: NOW + 3 * DAY }), NOW).short, '3 T.')
 	})
 	test('sidebar', () => {
 		const { rows } = details(file())

@@ -1,6 +1,6 @@
 {
 	"name": "folder_retention",
-	"version": "0.10.1",
+	"version": "0.11.0",
 	"private": true,
 	"type": "module",
 	"license": "AGPL-3.0-or-later",
@@ -34,6 +34,6 @@
 		"@nextcloud/vite-config": "^2.5.4",
 		"sass": "^1.105.0",
 		"typescript": "~5.9.3",
-		"vite": "^7.3.6"
+		"vite": "^7.3.8"
 	}
 }

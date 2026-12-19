@@ -9,6 +9,32 @@ this file, so every published version needs an entry here.
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-19
+
+### Changed
+- Admin page on phones: the preview of affected files shows each file as a card
+  (path, rule, reference date, deletion date, size) instead of a table that had
+  to be swiped sideways.
+- Files app: with the sidebar open, the deletion date badge keeps a short text
+  ("Due", "3 d", "12/27") instead of only its clock icon.
+
+### Fixed
+- Admin page: the folder details no longer run off the bottom of the window;
+  they scroll on their own and the bar with Save stays in view, also right after
+  choosing a folder. A click on a setting half hidden under that bar works the
+  first time.
+- Admin page: folder names in the tree are readable on every device. They wrap
+  between words onto up to three lines instead of being squeezed or cut off,
+  "inherited from …" moves under the name where space is short, and on narrow
+  screens the details move below the tree.
+- Admin page: the preview "Affected files" closes with Esc right after opening,
+  and a long folder name wraps on its own line instead of running under other
+  controls.
+- Admin page: the expand arrows in the tree are centred, and the tabs
+  "Upcoming" and "Log" are no longer cut off at the bottom.
+- German: the period hint reads "6 Monate" and "30 Tage" (was "6 Monaten",
+  "30 Tagen").
+
 ## [0.10.1] - 2026-12-17
 
 ### Added

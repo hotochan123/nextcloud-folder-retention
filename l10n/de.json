@@ -86,19 +86,19 @@
         ],
         "_Files are deleted %n day after their last modification._::_Files are deleted %n days after their last modification._": [
             "Dateien werden %n Tag nach der letzten Änderung gelöscht.",
-            "Dateien werden %n Tagen nach der letzten Änderung gelöscht."
+            "Dateien werden %n Tage nach der letzten Änderung gelöscht."
         ],
         "_Files are deleted %n day after upload to Nextcloud._::_Files are deleted %n days after upload to Nextcloud._": [
             "Dateien werden %n Tag nach Ablage in Nextcloud gelöscht.",
-            "Dateien werden %n Tagen nach Ablage in Nextcloud gelöscht."
+            "Dateien werden %n Tage nach Ablage in Nextcloud gelöscht."
         ],
         "_Files are deleted %n month after their last modification._::_Files are deleted %n months after their last modification._": [
             "Dateien werden %n Monat nach der letzten Änderung gelöscht.",
-            "Dateien werden %n Monaten nach der letzten Änderung gelöscht."
+            "Dateien werden %n Monate nach der letzten Änderung gelöscht."
         ],
         "_Files are deleted %n month after upload to Nextcloud._::_Files are deleted %n months after upload to Nextcloud._": [
             "Dateien werden %n Monat nach Ablage in Nextcloud gelöscht.",
-            "Dateien werden %n Monaten nach Ablage in Nextcloud gelöscht."
+            "Dateien werden %n Monate nach Ablage in Nextcloud gelöscht."
         ],
         "_Files are deleted %n week after their last modification._::_Files are deleted %n weeks after their last modification._": [
             "Dateien werden %n Woche nach der letzten Änderung gelöscht.",
@@ -122,6 +122,7 @@
         "(own rule)": "(eigene Regel)",
         "(unsaved)": "(ungespeichert)",
         "{count} of {total} subfolders adopt this rule.": "{count} von {total} Unterordnern übernehmen diese Regel.",
+        "{days} d": "{days} T.",
         "{days} days": "{days} Tage",
         "{period} after the last modification": "{period} nach der letzten Änderung",
         "{period} after upload to Nextcloud": "{period} nach Ablage in Nextcloud",
@@ -150,7 +151,7 @@
         "Account is treated as personal again": "Konto wird wieder als persönlich behandelt",
         "Account name": "Kontoname",
         "Account not found": "Konto nicht gefunden",
-        "Affected files · {title}": "Betroffene Dateien · {title}",
+        "Affected files": "Betroffene Dateien",
         "All listed files are in subfolders with a different rule (see column “Rule”).": "Alle aufgeführten Dateien liegen in Unterordnern mit anderer Regel (siehe Spalte „Regel“).",
         "All states": "Alle Status",
         "Already due": "Bereits fällig",

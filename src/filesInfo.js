@@ -40,11 +40,21 @@ function shortDate(ts, now) {
 }
 
 /**
- * Badge next to the file name: only files with a deletion date get one.
+ * "27.12." / "12/27" – day and month as numbers. The badge shows only future dates, so day and month
+ * name one day for the next 365 days (also across new year); further out with a two-digit year.
+ */
+function numericDate(ts, now) {
+	const withinYear = ts - now < 365 * 86400
+	return new Date(ts * 1000).toLocaleDateString(locale(), withinYear ? { day: 'numeric', month: 'numeric' } : { day: 'numeric', month: 'numeric', year: '2-digit' })
+}
+
+/**
+ * Badge next to the file name: only files with a deletion date get one. `short` is the text for a
+ * narrow list with the sidebar open (filesRoom.js, step "minimal"): "Due", "3 d", "27.12.".
  *
  * @param {object|null} info
  * @param {number} now unix time
- * @return {{text: string, title: string}|null}
+ * @return {{text: string, short: string, title: string}|null}
  */
 export function badge(info, now) {
 	if (!info || info.type !== 'file' || !info.expiresAt) {
@@ -52,12 +62,16 @@ export function badge(info, now) {
 	}
 	const days = Math.ceil((info.expiresAt - now) / 86400)
 	let text
+	let short
 	if (info.expiresAt <= now) {
 		text = t('folder_retention', 'Due')
+		short = text
 	} else if (days <= SOON_DAYS) {
 		text = n('folder_retention', 'in %n day', 'in %n days', days)
+		short = t('folder_retention', '{days} d', { days })
 	} else {
 		text = shortDate(info.expiresAt, now)
+		short = numericDate(info.expiresAt, now)
 	}
 	const notes = pauseNotes(info)
 	const title = [
@@ -67,7 +81,7 @@ export function badge(info, now) {
 		}),
 		...notes,
 	].join('\n')
-	return { text, title }
+	return { text, short, title }
 }
 
 /** Why nothing is deleted at the moment, despite the date */

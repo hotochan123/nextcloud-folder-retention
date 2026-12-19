@@ -101,7 +101,8 @@ A badge next to each file that has one ("Oct 29", "in 3 days", "Due") and a
 account sees it for the files it can access; it is a forecast from the folder
 rules. When the file list gets narrow (sidebar open, tablet, phone), the file
 name comes first: the app's retention tag leaves the row, then the badge shows
-only its clock icon. In a very narrow list Nextcloud's Modified column gives way
+a short text ("Due", "3 d", "12/27"), and in a narrower list only its clock
+icon. In a very narrow list Nextcloud's Modified column gives way
 to the name; with the sidebar open (a tablet) the badge leaves the row too,
 until the sidebar closes. The full date stays in its tooltip and in the tab.
 It can be switched off. How it works:

@@ -46,6 +46,9 @@ dev/e2e/run.sh
 
 # App Store screenshots into screenshots/ (~3 minutes)
 dev/shots/run.sh
+
+# acceptance data set as on a real server into a RUNNING dev stack (~20 seconds)
+dev/abnahme/seed.sh frta
 ```
 
 The harness ([`dev/it/README.md`](../dev/it/README.md)) starts its own
@@ -60,7 +63,10 @@ stops the release. The browser tests
 ([`dev/e2e/README.md`](../dev/e2e/README.md)) drive the admin page and the
 Files app in Chromium at laptop, tablet and phone sizes, light and dark, with
 touch on tablet and phone, also with Team folders. The screenshot script is
-described in [`dev/shots/README.md`](../dev/shots/README.md).
+described in [`dev/shots/README.md`](../dev/shots/README.md). The acceptance data set
+([`dev/abnahme/README.md`](../dev/abnahme/README.md)) fills a running dev stack
+with a large tree, long Unicode names, OIDC-style accounts, Team folders, rules
+on many levels and a long log; the acceptance run before every release loads it.
 
 ## Continuous integration
 

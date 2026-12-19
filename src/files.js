@@ -8,7 +8,7 @@ import { getSidebar, registerFileAction, registerSidebarTab } from '@nextcloud/f
 import { registerDavProperty } from '@nextcloud/files/dav'
 import { loadState } from '@nextcloud/initial-state'
 import { badge, infoOf } from './filesInfo.js'
-import { ROOM_ATTR, roomFor, roomStyle } from './filesRoom.js'
+import { ROOM_ATTR, roomFor, roomStyle, shortStyle } from './filesRoom.js'
 import { t } from './l10n.js'
 
 const TAB_ID = 'folder_retention'
@@ -21,7 +21,11 @@ const now = () => Math.floor(Date.now() / 1000)
 
 registerFileAction({
 	id: 'folder_retention-deletion-date',
-	displayName: ({ nodes }) => badge(infoOf(nodes[0]), now())?.text ?? '',
+	displayName: ({ nodes }) => {
+		const info = badge(infoOf(nodes[0]), now())
+		rememberShort(nodes[0]?.fileid, info?.short)
+		return info?.text ?? ''
+	},
 	title: ({ nodes }) => badge(infoOf(nodes[0]), now())?.title ?? '',
 	iconSvgInline: () => ICON,
 	enabled: ({ nodes }) => nodes.length === 1 && badge(infoOf(nodes[0]), now()) !== null,
@@ -54,6 +58,32 @@ const style = document.createElement('style')
 style.dataset.folderRetention = 'room'
 style.textContent = roomStyle(loadState('folder_retention', 'tag-names', []))
 document.head.appendChild(style)
+
+// Short date texts per file id for the step "minimal" (filesRoom.js shortStyle): collected while the
+// rows draw their badge, written in one go after the drawing and only when a text changed
+const shortSheet = document.createElement('style')
+shortSheet.dataset.folderRetention = 'short'
+document.head.appendChild(shortSheet)
+const shorts = new Map()
+let shortQueued = false
+
+function rememberShort(fileid, short) {
+	if (fileid === undefined || fileid === null || shorts.get(fileid) === short) {
+		return
+	}
+	if (short) {
+		shorts.set(fileid, short)
+	} else {
+		shorts.delete(fileid)
+	}
+	if (!shortQueued) {
+		shortQueued = true
+		queueMicrotask(() => {
+			shortQueued = false
+			shortSheet.textContent = shortStyle(shorts)
+		})
+	}
+}
 
 let watched = null
 let sidebarWasOpen = false

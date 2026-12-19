@@ -439,7 +439,7 @@ onMounted(() => {
 
 .fr-log .so-tabs > button.so-reset-btn {
 	min-height: 40px;
-	margin: 0 0 -1px;
+	margin: 0;
 	padding: var(--space-2) 0;
 	border-bottom: 2px solid transparent;
 	color: var(--muted);

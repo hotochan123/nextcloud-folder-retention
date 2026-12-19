@@ -8,7 +8,7 @@
 
 /** From this list width on, tag and deletion date show as before */
 export const FULL_MIN = 960
-/** From this list width on, the date keeps its text; below, only the clock icon (1440 × 900 with the sidebar: 734 px) */
+/** From this list width on, the date keeps its text; below, a short text (shortStyle; 1440 × 900 with the sidebar: 734 px) */
 export const COMPACT_MIN = 720
 /**
  * From this list width on, Nextcloud's Modified column stays; below it gives way to the name
@@ -61,7 +61,7 @@ export function cssString(value) {
 /**
  * Style sheet: from "compact" on the app's own tags (by exact name) leave the row, and so does the
  * whole tag slot when no other tag is left in it (Nextcloud gives the empty list a minimum width);
- * in "minimal" and "narrow" the date shows only its icon; in "narrow" and "tight" Nextcloud's
+ * in "minimal" and "narrow" the date shows only its icon (in "minimal" shortStyle adds a short text); in "narrow" and "tight" Nextcloud's
  * Modified column leaves the row (its width goes to the name), in "tight" (sidebar open) the date too.
  * Foreign tags are never touched.
  *
@@ -85,5 +85,31 @@ export function roomStyle(tagNames) {
 	rules.push(`${room('minimal')} ${BADGE} .button-vue__text,\n${room('narrow')} ${BADGE} .button-vue__text {\n\tdisplay: none !important;\n}`)
 	rules.push(`${room('narrow')} ${MTIME},\n${room('tight')} ${MTIME} {\n\tdisplay: none !important;\n}`)
 	rules.push(`${room('tight')} ${BADGE} {\n\tdisplay: none !important;\n}`)
+	return rules.join('\n')
+}
+
+/**
+ * Style sheet of the short date texts in "minimal" (job 686: with the sidebar open on a laptop every
+ * due row showed the same clock icon): per file id of a row, its badge shows the short text ("Due",
+ * "3 d", "27.12.") instead of the icon only. Bound to the row's file id, which Nextcloud keeps on a
+ * reused row, so a text never lands on another file's row. Ids other than digits are dropped.
+ *
+ * @param {Map<number|string, string>|Iterable<[number|string, string]>} shorts file id → short text
+ * @return {string}
+ */
+export function shortStyle(shorts) {
+	const rules = []
+	for (const [id, text] of shorts ?? []) {
+		const key = String(id)
+		if (!/^\d+$/.test(key) || typeof text !== 'string' || text === '') {
+			continue
+		}
+		const scope = `:root[${ROOM_ATTR}="minimal"] [data-cy-files-list-row-fileid="${key}"] ${BADGE}`
+		rules.push(`${scope} .button-vue__wrapper::after {\n\tcontent: ${cssString(text)};\n\tmargin-inline-start: 2px;\n\twhite-space: nowrap;\n}`)
+		// the 16 px clock keeps a narrow slot next to the text and the button a small end padding: the
+		// name gets most of the room back
+		rules.push(`${scope} .button-vue__icon {\n\twidth: 24px !important;\n\tmin-width: 24px !important;\n}`)
+		rules.push(`${scope} {\n\tpadding-inline: 0 6px !important;\n}`)
+	}
 	return rules.join('\n')
 }

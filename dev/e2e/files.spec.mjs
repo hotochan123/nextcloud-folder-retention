@@ -3,7 +3,8 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
  * Files app: E07 deletion date badge and the "Deletion" sidebar tab, E08 theme (Files part), E11 the
- * deletion date in a Team folder for a member, E16 room for the file name in a narrow list.
+ * deletion date in a Team folder for a member, E16 room for the file name in a narrow list, E26 the short
+ * date text with the sidebar open on a laptop.
  * Seed (dev/e2e/run.sh), per project p: alice's E2E-p/Due/old-p.pdf (due), E2E-p/Soon/soon-p.txt
  * (due in 2 days, rule 30 days), E2E-p/plain-p.txt (no folder rule, defaults "never"), E2E-p/Long/ with
  * three long names under a 30-day rule and the retention tags on.
@@ -110,6 +111,30 @@ async function expectNoMtime(page) {
 	}
 }
 
+/** The short text a badge shows in the step "minimal" (job 686): the ::after of its wrapper, "" if none */
+async function shortText(page, name) {
+	return await badge(page, name).locator('.button-vue__wrapper').evaluate((el) => {
+		const after = getComputedStyle(el, '::after')
+		const content = after.content
+		return content && content !== 'none' && content !== 'normal' && after.display !== 'none' ? JSON.parse(content) : ''
+	})
+}
+
+/** The short text the app gives for a badge's full English text (src/filesInfo.js badge().short) */
+function shortOf(text) {
+	const soon = /^in (\d+) days?$/.exec(text)
+	if (soon) {
+		return `${soon[1]} d`
+	}
+	if (text === 'Due') {
+		return 'Due'
+	}
+	// a date: day and month as numbers (en-US: "1/27"); computed in the page, compared by form here
+	return expect.stringMatching(/^\d{1,2}\/\d{1,2}(\/\d{2})?$/)
+}
+
+const badgeWidth = (page, name) => badge(page, name).evaluate((el) => el.getBoundingClientRect().width)
+
 const ownTag = (page, name) => row(page, name).locator(`.files-list__system-tag[data-systemtag-name="${TAG}"]`)
 const badgeText = (page, name) => badge(page, name).locator('.button-vue__text')
 
@@ -203,18 +228,55 @@ test('E16 file names stay readable next to tag and deletion date', async ({ page
 	await expectNamesReadable(page, 'with sidebar')
 	await expect(mtimeHead(page)).toBeVisible()
 	await page.screenshot({ path: test.info().outputPath('sidebar.png') })
+	const full = {}
+	for (const name of LONG) {
+		full[name] = { text: (await badgeText(page, name).textContent()).trim(), width: await badgeWidth(page, name) }
+	}
 
-	// AK2: a smaller laptop (1280 × 800) with the sidebar: about 617 px, the date shows its icon only;
-	// the whole text stays in aria-label and title
+	// AK2: a smaller laptop (1280 × 800) with the sidebar: about 617 px, the date shows a short text
+	// (job 686) instead of the long one; the whole text stays in aria-label and title
 	await page.setViewportSize({ width: 1280, height: 800 })
 	await expect(page.locator('html')).toHaveAttribute('data-folder-retention-room', 'minimal')
 	for (const name of LONG) {
 		await expect(ownTag(page, name)).toBeHidden()
 		await expect(badge(page, name)).toBeVisible()
 		await expect(badgeText(page, name)).toBeHidden()
+		await expect.poll(() => shortText(page, name)).toEqual(shortOf(full[name].text))
+		expect(await badgeWidth(page, name)).toBeLessThanOrEqual(full[name].width)
 		await expect(badge(page, name)).toHaveAttribute('aria-label', /Moved to the trash bin on .*30 days/)
 	}
 	await expect(tag).toBeVisible()
 	await expect(mtimeHead(page)).toBeVisible()
 	await page.screenshot({ path: test.info().outputPath('sidebar-1280.png') })
+})
+
+test('E26 the deletion date keeps a short text with the sidebar open on a laptop', async ({ page, project }) => {
+	const device = test.info().project.use
+	test.skip(device.isMobile || device.hasTouch, 'the step "minimal" is the laptop with the sidebar open (tablet: tight, phone: menu)')
+	// job 686: 1280 × 800 with the sidebar open, the list is about 617 px (step "minimal"); every due row
+	// used to show the same clock icon
+	await page.setViewportSize({ width: 1280, height: 800 })
+	for (const [dir, name, short] of [['Due', `old-${project}.pdf`, 'Due'], ['Soon', `soon-${project}.txt`, '2 d']]) {
+		await openDir(page, `/E2E-${project}/${dir}`)
+		await expect(badge(page, name)).toBeVisible()
+		if (!(await page.locator('folder_retention-files-sidebar-tab').isVisible())) {
+			await press(page, badge(page, name))
+		}
+		await expect(page.locator('folder_retention-files-sidebar-tab')).toBeVisible()
+		await expect(page.locator('html')).toHaveAttribute('data-folder-retention-room', 'minimal')
+		await expect(badgeText(page, name)).toBeHidden()
+		await expect.poll(() => shortText(page, name), `${dir}: the badge shows a word, not only the icon`).toBe(short)
+		await expect(badge(page, name)).toBeInViewport({ ratio: 1 })
+		await expect(badge(page, name)).toHaveAttribute('aria-label', /Moved to the trash bin on .*30 days/)
+		// the name keeps nearly all of its room: compared with the clock icon alone (the short texts
+		// switched off for a moment), the word costs the name at most 16 px
+		const room = await nameRoom(page, name)
+		const sheet = page.locator('style[data-folder-retention="short"]')
+		await sheet.evaluate((el) => { el.disabled = true })
+		const iconOnly = await nameRoom(page, name)
+		await sheet.evaluate((el) => { el.disabled = false })
+		await expect.poll(() => shortText(page, name)).toBe(short)
+		expect(room.width, `${dir}: ${name} ${JSON.stringify({ room, iconOnly })}`).toBeGreaterThanOrEqual(Math.min(iconOnly.width, 160) - 16)
+		await page.screenshot({ path: test.info().outputPath(`minimal-${dir}.png`) })
+	}
 })
